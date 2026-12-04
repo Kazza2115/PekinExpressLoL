@@ -24,6 +24,7 @@ from app.riot import get_api
 from app.services.bootstrap import (
     apply_default_schedule,
     backfill_match_details,
+    database_is_new,
     ensure_challenge,
     load_players_yaml,
     reclassify_remakes,
@@ -43,8 +44,11 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    # Base neuve : le challenge démarre en format « race » (course par étapes) ; une base existante
+    # garde le sien (l'édition 1 reste « classic »)
+    fresh = database_is_new()
     init_db()
-    ensure_challenge()
+    ensure_challenge(fmt="race" if fresh else None)
     with session_scope() as session:
         apply_default_schedule(session)  # 10/10/2026 09:00 → 12/10/2026 00:00 si aucune date
     # Colonnes de détail de partie ajoutées après coup : ré-extraites du JSON Match-V5 déjà stocké
@@ -114,9 +118,13 @@ def create_app() -> FastAPI:
     from app.api.routes_admin import router as admin_router
     from app.api.routes_api import router as api_router
     from app.api.routes_pages import router as pages_router
+    from app.api.routes_race import admin_router as race_admin_router
+    from app.api.routes_race import router as race_router
 
     app.include_router(api_router)
     app.include_router(admin_router)
+    app.include_router(race_router)
+    app.include_router(race_admin_router)
     app.include_router(pages_router)
     return app
 

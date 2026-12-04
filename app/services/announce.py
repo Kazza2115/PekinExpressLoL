@@ -6,6 +6,9 @@ choisi par l'organisateur). Si le site était éteint à l'heure du début, l'an
 démarrage, jusqu'à `ANNOUNCE_MAX_DELAY` après ; au-delà, elle est abandonnée. Démarrer le
 challenge à la main sans date de début l'annonce aussitôt. L'Admin peut aussi l'envoyer à la main
 (« 📣 Annoncer le début »), avec le diagnostic de `announce_status`.
+
+Format « race » (course par étapes) : pas d'annonce « c'est parti », le départ de l'étape 1
+(`services.race_announce`) la remplace.
 """
 
 from __future__ import annotations
@@ -29,8 +32,15 @@ ANNOUNCE_MAX_DELAY = timedelta(hours=3)
 _lock = asyncio.Lock()
 
 
+RACE_START_MESSAGE = "Course par étapes : pas d'annonce « c'est parti », le départ de chaque étape est annoncé à son heure."
+
+
+def _is_race(challenge: Challenge | None) -> bool:
+    return challenge is not None and (challenge.format or "classic") == "race"
+
+
 def _due(challenge: Challenge | None, now: datetime) -> bool:
-    if challenge is None or challenge.status != ChallengeStatus.RUNNING:
+    if challenge is None or challenge.status != ChallengeStatus.RUNNING or _is_race(challenge):
         return False
     start = as_utc(challenge.start_at)
     if start is None or now < start:
@@ -49,9 +59,12 @@ def announce_status(*, settings: Settings | None = None, now: datetime | None = 
         start = as_utc(challenge.start_at) if challenge is not None else None
         done = as_utc(challenge.start_announced_at) if challenge is not None else None
         dropped = bool(challenge.start_announce_dropped) if challenge is not None else False
+        race_format = _is_race(challenge)
     fmt = lambda d: d.astimezone(settings.tz).strftime("%d/%m/%Y %H:%M") if d is not None else None  # noqa: E731
     base = {"status": getattr(status, "value", status), "start_at": fmt(start), "announced_at": fmt(done),
             "webhook": bool((settings.discord_webhook_url or "").strip())}
+    if race_format:
+        return base | {"state": "race", "message": RACE_START_MESSAGE}
     if status != ChallengeStatus.RUNNING:
         return base | {"state": "not_running", "message": "Le challenge n'est pas démarré : clique « 🚀 Démarrer » (le début programmé est gardé)."}
     if start is None:
@@ -129,6 +142,8 @@ async def announce_start_now(*, settings: Settings | None = None) -> dict[str, A
     """Envoi à la main depuis l'Admin, quel que soit l'état ; renvoie le résultat et le diagnostic."""
     settings = settings if settings is not None else get_settings()
     before = announce_status(settings=settings)
+    if before.get("state") == "race":
+        return {"sent": False, "error": RACE_START_MESSAGE, "before": before, "after": before}
     async with _lock:
         result = await _send(settings, utcnow())
     return {"sent": result.sent, "error": result.error, "before": before, "after": announce_status(settings=settings)}

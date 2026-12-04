@@ -1396,6 +1396,13 @@ class TeamStats:
     joker_extra_games: int = 0
     can_use_joker: bool = False
     jokers: list[dict] = field(default_factory=list)
+    # Course par étapes (format « race », rempli par `app.api.leaderboard`) : points au général,
+    # étapes gagnées, LP d'étape cumulés, points de chaque étape (None : pas commencée)
+    race_points: int = 0
+    race_stages_won: int = 0
+    race_lp: int = 0
+    race_per_stage: list = field(default_factory=list)
+    race_provisional: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -1551,6 +1558,19 @@ def rank_teams(teams: list[TeamStats]) -> list[TeamStats]:
             t.slot,
         ),
     )
+    for position, team in enumerate(ordered, start=1):
+        team.position = position
+    return ordered
+
+
+def race_sort_key(points: int, stages_won: int, lp: int, slot: int) -> tuple[int, int, int, int]:
+    """Ordre du général de la course : points, puis étapes gagnées, puis LP d'étape, puis slot."""
+    return (-int(points), -int(stages_won), -int(lp), int(slot))
+
+
+def rank_teams_race(teams: list[TeamStats]) -> list[TeamStats]:
+    """Classement d'une course par étapes (`race_*` déjà remplis) ; remplit position 1..n."""
+    ordered = sorted(teams, key=lambda t: race_sort_key(t.race_points, t.race_stages_won, t.race_lp, t.slot))
     for position, team in enumerate(ordered, start=1):
         team.position = position
     return ordered

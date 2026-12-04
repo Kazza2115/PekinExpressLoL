@@ -69,6 +69,7 @@ from app.services.notifications import (
     group_match_notices,
     send_discord,
 )
+from app.services.race_announce import announce_race
 from app.services.scoreboard import player_highlights
 from app.services.stats import absolute_lp, day_key, format_rank, split_daily_quota
 from app.state import AppState, LiveGameState, PollReport
@@ -539,6 +540,10 @@ class Poller:
             log.exception("Fin automatique du challenge en échec")
         await announce_start_if_due(settings=self.settings)  # « c'est parti » à l'heure du début
         await announce_placements(settings=self.settings)  # duos qui viennent de finir leurs placements
+        try:  # course par étapes : départs, monuments conquis, arrivées (avant le palmarès)
+            await announce_race(settings=self.settings)
+        except Exception:  # noqa: BLE001 — jamais bloquant
+            log.exception("Annonces de la course en échec")
         await announce_palmares_if_due(settings=self.settings)  # vainqueurs et trophées, après la fin
         if report.errors:
             log.info("Cycle terminé avec %d erreur(s) en %.2fs", len(report.errors), report.duration_s)

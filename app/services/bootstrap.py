@@ -1,6 +1,7 @@
 """Amorçage au démarrage : ligne `Challenge` unique, joueurs de `players.yaml`, rattrapage des
 détails de partie (colonnes ajoutées après coup, ré-extraites du JSON Match-V5 stocké) et des
-remakes enregistrés comme de vraies parties."""
+remakes enregistrés comme de vraies parties. Une base neuve démarre en format « race » (course par
+étapes, avec les étapes par défaut) ; une base existante garde son challenge."""
 
 from __future__ import annotations
 
@@ -11,6 +12,8 @@ from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 
 import yaml
+from sqlalchemy import inspect
+from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
 from app.config import get_settings
@@ -24,8 +27,9 @@ from app.db.models import (
     Player,
     is_remake_game,
 )
-from app.db.session import session_scope
+from app.db.session import get_engine, session_scope
 from app.riot import get_api
+from app.services import race
 from app.services.poller import participant_details
 from app.services.registration import register_player
 
@@ -156,6 +160,8 @@ def apply_default_schedule(session: Session, *, now: datetime | None = None) -> 
     challenge = session.exec(select(Challenge).order_by(Challenge.id)).first()
     if challenge is None or challenge.status not in (ChallengeStatus.REGISTRATION, ChallengeStatus.DRAWN):
         return False
+    if race.is_race(challenge):
+        return False  # course par étapes : la fenêtre suit les étapes
     if challenge.start_at is not None or challenge.end_at is not None:
         return False
     start = parse_fr_datetime(settings.challenge_start, settings.tz)
@@ -171,11 +177,20 @@ def apply_default_schedule(session: Session, *, now: datetime | None = None) -> 
     return True
 
 
-def ensure_challenge(session: Session | None = None) -> Challenge:
-    """Renvoie la ligne `Challenge` unique, créée (depuis les settings) si absente."""
+def database_is_new(engine: Engine | None = None) -> bool:
+    """Base neuve : aucune table `challenge` encore (à appeler avant `init_db`)."""
+    return not inspect(engine or get_engine()).has_table(Challenge.__tablename__)
+
+
+def ensure_challenge(session: Session | None = None, *, fmt: str | None = None) -> Challenge:
+    """Renvoie la ligne `Challenge` unique, créée (depuis les settings) si absente.
+
+    `fmt` : format d'un challenge créé ici (défaut « classic ») ; « race » crée aussi les étapes
+    par défaut (base neuve, voir `database_is_new`).
+    """
     if session is None:
         with session_scope() as own_session:
-            challenge = ensure_challenge(own_session)
+            challenge = ensure_challenge(own_session, fmt=fmt)
             own_session.refresh(challenge)  # attributs chargés avant de détacher l'objet
             return challenge
     challenge = session.exec(select(Challenge).order_by(Challenge.id)).first()
@@ -183,6 +198,8 @@ def ensure_challenge(session: Session | None = None) -> Challenge:
         settings = get_settings()
         challenge = Challenge(games_per_day=settings.games_per_day, track_flex=settings.track_flex)
         session.add(challenge)
+        if fmt is not None:
+            race.reset_race(session, challenge, fmt)
         session.commit()
         session.refresh(challenge)
     return challenge

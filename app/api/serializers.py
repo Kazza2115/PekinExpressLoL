@@ -16,6 +16,7 @@ from app.db.models import Challenge, Match, MatchParticipant, Player, RankSnapsh
 from app.db.session import as_utc
 from app.riot import ddragon
 from app.services.double_lp import lp_bonus
+from app.services.race import parse_stage_points
 from app.services.stats import format_rank, kda, rank_color
 
 OPGG_BASE = "https://www.op.gg/summoners/euw"
@@ -100,6 +101,12 @@ def challenge_to_dict(challenge: Challenge) -> dict[str, Any]:
         "track_flex": challenge.track_flex,
         "jokers_per_team": challenge.jokers_per_team,
         "joker_extra_games": challenge.joker_extra_games,
+        # Format « classic » (v1) ou « race » (course par étapes) et barème de la course
+        "format": challenge.format or "classic",
+        "stage_points": parse_stage_points(challenge.stage_points),
+        "mission_points": challenge.mission_points,
+        "monument_points": challenge.monument_points,
+        "duo_rank_check": challenge.duo_rank_check,
     }
 
 

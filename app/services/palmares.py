@@ -12,6 +12,10 @@ Tout est calculé à partir des stats du challenge (`app.api.leaderboard.build_l
 
 Le palmarès d'une édition terminée est figé dans la table `Edition` au moment de la
 réinitialisation du challenge : la page garde ainsi les éditions précédentes.
+
+Format « race » (course par étapes) : podium aux points, et en plus `stages` (vainqueur de chaque
+étape) et `monuments` (conquérant ou invaincu) ; les plus belles victoires ne prennent que les
+parties comptées de la course.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from sqlmodel import Session, col, select
 from app.db.models import Challenge, ChallengeStatus, Edition, MatchParticipant, Queue, Team, game_end_of, utcnow
 from app.db.session import as_utc
 from app.riot import ddragon
+from app.services import race
 from app.services.double_lp import counted_lp
 from app.services.stats import (
     PlayerStats,
@@ -314,14 +319,21 @@ def _exploits(p: PlayerStats) -> list[dict[str, str]]:
     return out[:EXPLOITS_MAX]
 
 
-def _best_wins(participants: list[MatchParticipant], stats: PlayerStats, window: tuple[datetime | None, datetime | None]) -> list[dict]:
-    """Plus belles victoires comptées (KDA, puis kills) : champion, score, LP."""
+def _best_wins(
+    participants: list[MatchParticipant],
+    stats: PlayerStats,
+    window: tuple[datetime | None, datetime | None],
+    counted_ids: set[str] | None = None,
+) -> list[dict]:
+    """Plus belles victoires comptées (KDA, puis kills) : champion, score, LP. `counted_ids` (format
+    « race ») : seules ces parties comptent."""
     start, end = (as_utc(window[0]), as_utc(window[1]))
     excluded = set(stats.over_quota_match_ids)
     wins = [
         p for p in participants
         if p.win and not p.is_remake and p.queue in (Queue.SOLO, Queue.SOLO.value) and p.match_id not in excluded
         and (start is None or game_end_of(p) >= start) and (end is None or game_end_of(p) <= end)
+        and (counted_ids is None or p.match_id in counted_ids)
     ]
     wins.sort(key=lambda p: (kda(p.kills, p.deaths, p.assists), p.kills, -p.deaths), reverse=True)
     return [
@@ -338,6 +350,56 @@ def _best_wins(participants: list[MatchParticipant], stats: PlayerStats, window:
         }
         for p in wins[:BEST_WINS_MAX]
     ]
+
+
+def _race_team_summary(t: TeamStats) -> dict[str, Any]:
+    """Résumé d'un duo en format « race » : points au général en plus."""
+    return {
+        **_team_summary(t),
+        "points": t.race_points,
+        "stages_won": t.race_stages_won,
+        "race_lp": t.race_lp,
+        "per_stage": list(t.race_per_stage),
+    }
+
+
+def race_highlights(state: race.RaceState) -> dict[str, list[dict[str, Any]]]:
+    """Vainqueur de chaque étape et conquérant (ou non) de chaque monument."""
+    stages = []
+    monuments = []
+    for outcome in state.stages:
+        stage = outcome.stage
+        winner = outcome.winner
+        stages.append(
+            {
+                "number": outcome.number,
+                "city": stage.city,
+                "landmark": stage.landmark,
+                "status": outcome.status,
+                "starts_at": _iso(stage.starts_at),
+                "ends_at": _iso(stage.ends_at),
+                "winner": {"team_id": winner.team_id, "name": winner.name, "color": winner.color,
+                           "points": winner.points, "lp": winner.lp} if winner is not None else None,
+                "mission": outcome.mission.to_dict() if outcome.mission is not None else None,
+                "mission_teams": [{"team_id": r.team_id, "name": r.name, "color": r.color}
+                                  for r in outcome.results if r.mission_done],
+            }
+        )
+        if outcome.monument is not None:
+            conquered = race.conquered_view(outcome, state)
+            monuments.append(
+                {
+                    "number": outcome.number,
+                    "city": stage.city,
+                    "landmark": stage.landmark,
+                    "key": outcome.monument.key,
+                    "title": outcome.monument.title,
+                    "rule": outcome.monument.rule(outcome.params),
+                    "status": "conquered" if conquered else ("unconquered" if outcome.started else "upcoming"),
+                    "conquered": conquered,
+                }
+            )
+    return {"stages": stages, "monuments": monuments}
 
 
 def _team_summary(t: TeamStats) -> dict[str, Any]:
@@ -369,10 +431,14 @@ def next_edition_number(session: Session) -> int:
 def build_palmares(session: Session, challenge: Challenge, *, now: datetime | None = None) -> dict[str, Any]:
     """Palmarès de l'édition en cours (provisoire tant que le challenge n'est pas terminé)."""
     # Import local : app.api.leaderboard dépend des services (pas l'inverse au chargement)
-    from app.api.leaderboard import build_leaderboard, load_history, team_window
+    from app.api.leaderboard import build_leaderboard, build_race_leaderboard, load_history, team_window
 
     now = now or utcnow()
-    teams, players = build_leaderboard(session, challenge, now=now)
+    race_state: race.RaceState | None = None
+    if race.is_race(challenge):
+        teams, players, race_state = build_race_leaderboard(session, challenge, now=now)
+    else:
+        teams, players = build_leaderboard(session, challenge, now=now)
     teams_by_id = {t.team_id: t for t in teams}
     team_rows = {t.id: t for t in session.exec(select(Team)).all() if t.id is not None}
     _snapshots, participants_by = load_history(session, [p.player_id for p in players])
@@ -387,7 +453,10 @@ def build_palmares(session: Session, challenge: Challenge, *, now: datetime | No
     number = next_edition_number(session)
     player_rows = []
     for position, p in enumerate(ordered, start=1):
-        window = team_window(challenge, team_rows.get(p.team_id) if p.team_id is not None else None)
+        # Course : les parties comptées sont déjà dans les étapes (pas de fenêtre à appliquer)
+        window = (None, None) if race_state is not None else team_window(
+            challenge, team_rows.get(p.team_id) if p.team_id is not None else None
+        )
         player_rows.append(
             {
                 **_player_ref(p, teams_by_id),
@@ -406,10 +475,17 @@ def build_palmares(session: Session, challenge: Challenge, *, now: datetime | No
                 "best_win_streak": p.best_win_streak,
                 "trophies": won.get(p.player_id, []),
                 "exploits": _exploits(p),
-                "best_wins": _best_wins(participants_by.get(p.player_id, []), p, window),
+                "best_wins": _best_wins(
+                    participants_by.get(p.player_id, []), p, window,
+                    race_state.counted_match_ids(p.player_id) if race_state is not None else None,
+                ),
             }
         )
     finished = challenge.status == ChallengeStatus.FINISHED
+    summary = _race_team_summary if race_state is not None else _team_summary
+    extra: dict[str, Any] = {}
+    if race_state is not None:
+        extra = {"format": race.FORMAT_RACE, **race_highlights(race_state)}
     return {
         "edition": number,
         "edition_label": edition_label(number),
@@ -419,11 +495,12 @@ def build_palmares(session: Session, challenge: Challenge, *, now: datetime | No
         "start_at": _iso(challenge.start_at),
         "end_at": _iso(challenge.end_at),
         "generated_at": now.isoformat(),
-        "podium": [_team_summary(t) for t in teams[:3] if t.players],
-        "teams": [_team_summary(t) for t in teams],
+        "podium": [summary(t) for t in teams[:3] if t.players],
+        "teams": [summary(t) for t in teams],
         "team_trophies": team_trophies(teams),
         "trophies": trophies,
         "players": player_rows,
+        **extra,
     }
 
 

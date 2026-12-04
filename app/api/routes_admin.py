@@ -69,6 +69,8 @@ class StartIn(BaseModel):
 
 class ResetIn(BaseModel):
     keep_players: bool = True
+    # Nouvelle édition : course par étapes (« race ») par défaut, ou format v1 (« classic »)
+    format: str = Field(default="race", pattern="^(classic|race)$")
 
 
 class ChallengePatch(BaseModel):
@@ -424,7 +426,10 @@ async def reset_challenge(
     session: Session = Depends(get_session),
     challenge: Challenge = Depends(get_challenge),
 ) -> dict[str, Any]:
+    from app.services.race import FORMAT_RACE, reset_race  # import local (réinitialisation seulement)
+
     keep_players = body.keep_players if body is not None else True
+    fmt = body.format if body is not None else FORMAT_RACE
     # Édition terminée : son palmarès est figé avant d'effacer les parties (page « Palmarès »)
     edition = palmares.archive_edition(session, challenge)
     # Ordre respectant les clés étrangères : participations → parties → snapshots → duos (→ joueurs)
@@ -445,6 +450,7 @@ async def reset_challenge(
     challenge.start_announced_at = None
     challenge.start_announce_dropped = False
     challenge.palmares_announced_at = None
+    reset_race(session, challenge, fmt)  # format choisi ; « race » : les étapes par défaut
     session.add(challenge)
     session.commit()
     session.refresh(challenge)

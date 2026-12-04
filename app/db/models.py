@@ -74,6 +74,13 @@ class Challenge(SQLModel, table=True):
     joker_extra_games: int = 3
     created_at: datetime = Field(default_factory=utcnow)
     palmares_announced_at: datetime | None = None  # palmarès (vainqueurs, trophées) posté sur Discord
+    # Format : « classic » (v1 : LP nets sur la fenêtre) ou « race » (v2 : course par étapes en duo,
+    # voir `services.race`) ; une ligne existante reste « classic »
+    format: str = "classic"
+    stage_points: str = "[10, 7, 5, 3, 2, 1]"  # JSON : points de place au classement d'une étape
+    mission_points: int = 3  # mission du soir réussie (chaque duo)
+    monument_points: int = 10  # monument conquis (premier duo)
+    duo_rank_check: bool = True  # la roue refuse les duos trop éloignés en rang
 
 
 class Edition(SQLModel, table=True):
@@ -86,6 +93,26 @@ class Edition(SQLModel, table=True):
     end_at: datetime | None = None
     archived_at: datetime = Field(default_factory=utcnow)
     payload: str  # JSON du palmarès (`services.palmares.build_palmares`)
+
+
+class Stage(SQLModel, table=True):
+    """Étape de la course (format « race ») : une ville, une fenêtre `[starts_at, ends_at)`, une
+    mission du soir et un monument. Une partie compte pour l'étape où elle se termine."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    number: int = Field(index=True, unique=True)  # 1..N
+    city: str
+    landmark: str = ""
+    starts_at: datetime | None = None  # UTC ; None tant que l'étape n'est pas planifiée
+    ends_at: datetime | None = None
+    mission_key: str | None = None  # None : tirée au sort au départ de l'étape (`services.missions`)
+    mission_drawn: bool = False  # la mission a été tirée au sort (et non choisie par l'organisateur)
+    monument_key: str | None = None  # quête du monument (`services.monuments`)
+    monument_params: str | None = None  # JSON des paramètres de la quête ; None = défauts
+    start_announced_at: datetime | None = None  # annonces Discord (une seule fois chacune)
+    end_announced_at: datetime | None = None
+    monument_announced_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class Team(SQLModel, table=True):
