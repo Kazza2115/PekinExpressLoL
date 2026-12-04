@@ -36,6 +36,17 @@ explique tout aux joueurs, avec les vraies dates et les vrais réglages.
   Riot publie les dernières parties).
 - **Discord** : départ de chaque étape (ville, mission, monument), monument conquis, arrivée
   (podium de l'étape, classement général), puis le palmarès à la fin.
+- **Fiches malus** (catalogue `app/services/malus.py`, présenté sur l'accueil et `/regles`) :
+  10 fiches (8 pièges, 2 parades) gagnées à l'arrivée d'une étape et jouées sur un autre duo
+  avant l'étape suivante. Pour l'instant, l'organisateur les distribue, les annonce et les
+  contrôle à la main : le moteur (main, pioche, contrôle automatique) reste à écrire.
+
+**L'accueil en format Course** est la page de présentation de l'édition : la route, le déroulé
+d'une étape, les points, les monuments, les missions, les fiches malus, les coureurs (inscription)
+et **la roue des duos**, sur la même page. À projeter : touche **P** (ou `/?presentation=1`) pour
+le mode présentation, une section par écran, Page suivante / Page précédente. Le panneau
+organisateur de la roue y est replié (« Espace organisateur »), et les bans et préférences se
+saisissent dans un second volet replié, ou sur `/roue`, loin du projecteur.
 
 ### Organiser une édition « Course », pas à pas
 

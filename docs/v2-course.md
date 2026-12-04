@@ -200,7 +200,13 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
   l'étape en cours ou à venir (compte à rebours, mission, monument + progression des duos,
   classement d'étape en direct avec points), classement général par points (une colonne par
   ville) ; puis les cartes de duos et la table des joueurs existantes.
-- **Accueil** (`/`) : bandeau de la course (étape en cours/à venir, lien vers les règles).
+- **Accueil** (`/`) en format `race` : page de présentation de l'édition (hero « La course de … à … »,
+  chiffres clés, sommaire collant, bandeau de l'étape, principe, route, déroulé d'une étape, points,
+  monuments, missions, fiches malus, l'essentiel, coureurs, roue des duos intégrée via
+  `_roue_board.html` avec `roue_embed`, palmarès). L'ordre des sections suit `data-status`
+  (inscriptions, roue en cours, duos formés, course, fin). Rendus partagés avec `/regles` dans
+  `static/js/race-sections.js` ; styles dans `static/css/presentation.css` ; mode présentation
+  (touche P ou `?presentation=1`). Le format classique garde l'accueil d'origine.
 - **Règles** (`/regles`) : page de présentation (règle en une phrase, déroulé d'une étape,
   barème, monuments, ce qui compte), alimentée par `/api/race` (villes, dates, quêtes, points).
 - **Roue** (`/roue`) : la roue animée, les duos formés, la révélation ; panneau organisateur

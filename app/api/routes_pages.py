@@ -6,7 +6,7 @@ Chaque page reçoit : `request`, `page` (nom), `challenge` (dict), `demo_mode`,
 
 from __future__ import annotations
 
-
+import logging
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
 from app.config import get_settings
-from app.db.models import Challenge, Player
+from app.db.models import Challenge, Player, Stage
 from app.db.session import as_utc, get_session
 from app.version import ASSET_VERSION, SITE_VERSION
 
@@ -25,6 +25,7 @@ TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 SERVICE_WORKER = Path(__file__).resolve().parent.parent / "static" / "sw.js"
 
@@ -123,7 +124,68 @@ def _not_found(request: Request, session: Session, message: str | None = None) -
 # --------------------------------------------------------------------------- #
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home(request: Request, session: Session = Depends(get_session)) -> Response:
-    return _render(request, "home.html", _context(request, "home", session))
+    """Accueil. Format « race » : présentation de la course (route, points, quêtes, fiches malus),
+    coureurs et roue des duos ; le catalogue de la course est intégré à la page. Format « classic » :
+    l'accueil de la v1 (inscription, places, duos)."""
+    catalogue = race_catalogue()
+    ctx = _context(
+        request,
+        "home",
+        session,
+        race_catalogue=catalogue,
+        edition_number=_edition_number(session),
+        **_route_info(session, catalogue),
+    )
+    return _render(request, "home.html", ctx)
+
+
+def _edition_number(session: Session) -> int:
+    """Numéro de l'édition en cours (éditions archivées + 1), pour le surtitre de l'accueil."""
+    try:
+        from app.services.palmares import next_edition_number  # import local : pages seulement
+
+        return next_edition_number(session)
+    except Exception:  # noqa: BLE001 — table absente (DB pas encore initialisée)
+        return 1
+
+
+def _route_info(session: Session, catalogue: dict[str, Any]) -> dict[str, Any]:
+    """Villes de la route (étapes de la course, sinon route par défaut) et 1re étape datée ou non :
+    titre de l'accueil et bandeau de la course rendus sans attendre l'API."""
+    try:
+        stages = session.exec(select(Stage).order_by(Stage.number)).all()
+    except Exception:  # noqa: BLE001 — table absente
+        stages = []
+    cities = [stage.city for stage in stages if stage.city]
+    if not cities:
+        cities = [m.get("city", "") for m in catalogue.get("monuments") or [] if m.get("city")]
+    return {"route_cities": cities, "route_dated": bool(stages and stages[0].starts_at)}
+
+
+def race_catalogue() -> dict[str, Any]:
+    """Catalogues de la course intégrés aux pages (missions, monuments, fiches malus, horaires)."""
+    from app.services import missions, monuments, race  # import local : pages seulement
+
+    return {
+        "missions": missions.catalogue(),
+        "monuments": monuments.catalogue(),
+        "malus": _malus_catalogue(),
+        "default_start": race.DEFAULT_START,
+        "default_end": race.DEFAULT_END,
+        "default_stage_count": race.DEFAULT_STAGE_COUNT,
+        "provisional_minutes": int(race.PROVISIONAL_DELAY.total_seconds() // 60),
+    }
+
+
+def _malus_catalogue() -> dict[str, Any]:
+    """Fiches malus : catalogue vide si le module manque (déploiement incomplet). L'accueil et
+    /regles restent servis ; le JS affiche alors les dos de cartes (« dévoilées avant le départ »)."""
+    try:
+        from app.services import malus
+    except ImportError:  # pragma: no cover — fichier absent du déploiement
+        log.exception("Catalogue des fiches malus indisponible")
+        return {}
+    return malus.catalogue()
 
 
 @router.get("/duos", response_class=HTMLResponse, include_in_schema=False)
@@ -164,17 +226,8 @@ def player_page(
 def rules_page(request: Request, session: Session = Depends(get_session)) -> Response:
     """Règles de la course par étapes (présentation), alimentées par `/api/race` ; les catalogues
     des missions et des monuments sont intégrés à la page (aussi lisible en format « classic »)."""
-    from app.services import missions, monuments, race  # import local : page seulement
-
-    catalogue = {
-        "missions": missions.catalogue(),
-        "monuments": monuments.catalogue(),
-        "default_start": race.DEFAULT_START,
-        "default_end": race.DEFAULT_END,
-        "default_stage_count": race.DEFAULT_STAGE_COUNT,
-        "provisional_minutes": int(race.PROVISIONAL_DELAY.total_seconds() // 60),
-    }
-    return _render(request, "regles.html", _context(request, "regles", session, race_catalogue=catalogue))
+    ctx = _context(request, "regles", session, race_catalogue=race_catalogue(), edition_number=_edition_number(session))
+    return _render(request, "regles.html", ctx)
 
 
 @router.get("/roue", response_class=HTMLResponse, include_in_schema=False)

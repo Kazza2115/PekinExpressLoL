@@ -1,0 +1,415 @@
+/* ==========================================================================
+   Accueil de la course (format « race ») : la page de présentation du soir de la roue
+   (hero de l'édition, sommaire collant, sections de la course, coureurs, roue des duos,
+   mode présentation), et les fiches malus (partagées avec /regles).
+   Uniquement les jetons de app.css et race.css (thème sombre seul, comme le reste du site).
+   Chargé par home.html (format « race ») et regles.html.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Mise en page : une colonne de sections, ordre et visibilité selon data-status
+   -------------------------------------------------------------------------- */
+.pe-home { --pe-gap: 72px; display: flex; flex-direction: column; gap: var(--pe-gap); }
+.pe-home > * { min-width: 0; }
+/* Arrivée d'une ancre, d'une Page suivante ou de l'accroche : <html> réserve déjà la barre de navigation
+   (scroll-padding-top, app.css) ; la marge des sections n'ajoute que le sommaire collant. home.js lit
+   ces deux valeurs (landing) : ne pas les cumuler ailleurs. */
+.pe-hero, .pe-section,
+.pe-roue .roue-layout, .pe-malus .mc-grid { scroll-margin-top: var(--pe-toc-h, 60px); }
+
+/* Inscriptions (par défaut) : la présentation complète, les coureurs, puis la roue en conclusion */
+.pe-home > .pe-hero { order: 0; }
+.pe-home > .pe-toc { order: 1; }
+.pe-home > #course { order: 2; }
+.pe-home > #principe { order: 3; }
+.pe-home > #route { order: 4; }
+.pe-home > #etape { order: 5; }
+.pe-home > #points { order: 6; }
+.pe-home > #monuments { order: 7; }
+.pe-home > #missions { order: 8; }
+.pe-home > #malus { order: 9; }
+.pe-home > #essentiel { order: 10; }
+.pe-home > #coureurs { order: 11; }
+.pe-home > #roue { order: 12; }
+.pe-home > #arrivee { order: 13; }
+
+/* Roue lancée (encore en inscriptions) : c'est l'événement de la soirée, elle remonte après le hero */
+.pe-home[data-status="registration"][data-wheel="spinning"] > #roue { order: 3; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #principe { order: 4; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #route { order: 5; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #etape { order: 6; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #points { order: 7; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #monuments { order: 8; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #missions { order: 9; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #malus { order: 10; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #essentiel { order: 11; }
+.pe-home[data-status="registration"][data-wheel="spinning"] > #coureurs { order: 12; }
+
+/* Duos formés : la roue figée et les duos remontent juste après le hero */
+.pe-home[data-status="drawn"] > #roue { order: 3; }
+.pe-home[data-status="drawn"] > #coureurs { order: 4; }
+.pe-home[data-status="drawn"] > #principe { order: 5; }
+.pe-home[data-status="drawn"] > #route { order: 6; }
+.pe-home[data-status="drawn"] > #etape { order: 7; }
+.pe-home[data-status="drawn"] > #points { order: 8; }
+.pe-home[data-status="drawn"] > #monuments { order: 9; }
+.pe-home[data-status="drawn"] > #missions { order: 10; }
+.pe-home[data-status="drawn"] > #malus { order: 11; }
+.pe-home[data-status="drawn"] > #essentiel { order: 12; }
+
+/* Course en cours : l'étape en direct, les duos, les malus, puis le reste utile */
+.pe-home[data-status="running"] > #coureurs { order: 3; }
+.pe-home[data-status="running"] > #malus { order: 4; }
+.pe-home[data-status="running"] > #route { order: 5; }
+.pe-home[data-status="running"] > #points { order: 6; }
+.pe-home[data-status="running"] > #monuments { order: 7; }
+.pe-home[data-status="running"] > #missions { order: 8; }
+.pe-home[data-status="running"] > #essentiel { order: 9; }
+.pe-home[data-status="running"] > #arrivee { order: 10; }
+.pe-home[data-status="running"] > #roue,
+.pe-home[data-status="running"] > #principe,
+.pe-home[data-status="running"] > #etape { display: none; }
+
+/* Terminée : le résultat, les duos, la route, les monuments, le palmarès */
+.pe-home[data-status="finished"] > #coureurs { order: 3; }
+.pe-home[data-status="finished"] > #route { order: 4; }
+.pe-home[data-status="finished"] > #monuments { order: 5; }
+.pe-home[data-status="finished"] > #arrivee { order: 6; }
+.pe-home[data-status="finished"] > #roue,
+.pe-home[data-status="finished"] > #principe,
+.pe-home[data-status="finished"] > #etape,
+.pe-home[data-status="finished"] > #points,
+.pe-home[data-status="finished"] > #missions,
+.pe-home[data-status="finished"] > #malus,
+.pe-home[data-status="finished"] > #essentiel { display: none; }
+
+/* --------------------------------------------------------------------------
+   Hero de l'édition
+   -------------------------------------------------------------------------- */
+.pe-hero { display: flex; flex-direction: column; gap: 18px; padding-top: 8px; }
+.pe-hero .rg-title { max-width: 1100px; }
+.pe-hero .rg-lead { max-width: 880px; }
+.pe-hero .hero-meta { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.pe-hero .hero-count { font-size: 15px; color: var(--race-soft-text); }
+.pe-hero .hero-count strong { color: var(--text-strong); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pe-ctas { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.pe-ctas .help { font-size: 13.5px; }
+.pe-phone {
+  margin: 0; align-self: flex-start; max-width: 100%;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  padding: 12px 18px; border-radius: 14px;
+  background: var(--accent-soft); border: 1px solid rgba(229, 182, 77, 0.35);
+  color: var(--text); font-size: 16px;
+}
+.pe-phone-url { font-size: 24px; font-weight: 750; color: var(--accent); overflow-wrap: break-word; min-width: 0; }
+#pe-stats .rg-stats { margin-top: 4px; }
+#pe-stats .rg-stat-value { font-size: 26px; }
+
+/* Course en cours ou terminée : hero compact */
+.pe-home[data-status="running"] .pe-hero .rg-title,
+.pe-home[data-status="finished"] .pe-hero .rg-title { font-size: 34px; }
+.pe-home[data-status="running"] .pe-hero .rg-lead,
+.pe-home[data-status="finished"] .pe-hero .rg-lead,
+.pe-home[data-status="running"] #pe-stats,
+.pe-home[data-status="finished"] #pe-stats { display: none; }
+
+/* --------------------------------------------------------------------------
+   Sommaire collant : défilement horizontal DANS la barre, jamais dans la page
+   -------------------------------------------------------------------------- */
+.pe-toc {
+  position: sticky; top: var(--header-h, var(--nav-h)); z-index: 20;
+  display: flex; align-items: center; gap: 8px;
+  margin: -40px 0 0; padding: 8px;
+  border-radius: 16px; border: 1px solid var(--border);
+  background: rgba(11, 14, 20, 0.88);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.pe-toc-inner {
+  display: flex; gap: 6px; flex: 1 1 auto; min-width: 0;
+  overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+  scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.pe-toc-inner::-webkit-scrollbar { display: none; }
+.pe-toc-inner a.chip {
+  flex: 0 0 auto; min-height: 38px; padding: 6px 12px; font-size: 13.5px;
+  color: var(--text); text-decoration: none; transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.pe-toc-inner a.chip:hover { color: var(--text-strong); border-color: var(--border-strong); background: var(--surface-3); }
+.pe-toc-inner a.chip.is-active { color: var(--accent); background: var(--accent-soft); border-color: rgba(229, 182, 77, 0.5); }
+.pe-present-toggle { flex: 0 0 auto; min-height: 38px; }
+.pe-present-toggle[aria-pressed="true"] { color: var(--accent); }
+
+/* --------------------------------------------------------------------------
+   Sections
+   -------------------------------------------------------------------------- */
+.pe-home .race-banner { margin-bottom: 0; }
+.pe-head { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.pe-head .rg-intro { max-width: 880px; }
+.pe-h2-row { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.pe-roue-sub { margin: 0; color: var(--race-soft-text); font-size: 16px; }
+.rg-mission-icon { color: var(--accent); display: inline-flex; }
+
+/* Coureurs : tuiles compactes, inscription à droite (au-dessus sur téléphone) */
+.pe-layout.home-layout { grid-template-columns: minmax(0, 1fr) 340px; }
+.pe-layout > #home-side { order: 2; }
+.pe-coureurs .slots { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.pe-coureurs .slot { min-height: 0; padding: 14px; gap: 10px; }
+.pe-coureurs .slot .avatar-lg { --avatar-size: 48px; }
+.pe-coureurs .slot-empty { min-height: 96px; }
+.pe-coureurs .slot .rank { font-size: 13px; }
+.pe-coureurs .slot .slot-link-form { flex-wrap: wrap; }
+.pe-coureurs .slot .slot-link-form input { flex: 1 1 110px; min-width: 0; }
+.pe-coureurs .slot .slot-link-form .btn { flex: 1 1 auto; }
+.pe-coureurs #duos-section .section-head { margin-bottom: 14px; }
+.pe-duos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pe-coureurs .duo-card { min-height: 0; }
+
+/* Replis : coureurs (après la roue), espace organisateur, bans */
+.pe-fold, .pe-org { margin-top: 22px; }
+.pe-fold-summary {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 16px;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); font-weight: 600; cursor: pointer; list-style: none;
+}
+.pe-fold-summary::-webkit-details-marker { display: none; }
+.pe-fold-summary::before { content: "▸"; color: var(--accent); transition: transform 0.15s; }
+details[open] > .pe-fold-summary::before { transform: rotate(90deg); }
+.pe-fold-summary:hover { border-color: var(--border-strong); background: var(--surface-2); }
+details[open] > .pe-fold-summary { margin-bottom: 16px; }
+.pe-home:not(.has-duos) .pe-fold > .pe-fold-summary { display: none; }
+.pe-org > .roue-org { margin-top: 0; }
+.pe-secret { margin-top: 4px; }
+.pe-secret > .pe-fold-summary { background: var(--red-soft); border-color: rgba(240, 90, 90, 0.35); }
+
+/* Roue de l'accueil : plus grande, mais le joueur, les commandes, la roue et le résultat tiennent
+   ensemble sous le sommaire (250 px : marges, joueur, bouton, résultat), dès 768 px de haut */
+.pe-roue .roue-wheel-wrap {
+  max-width: min(600px, max(240px, calc(100vh - var(--header-h, var(--nav-h)) - var(--pe-toc-h, 60px) - 250px)));
+}
+.pe-roue .roue-reveal-section { margin-top: 24px; }
+
+/* Une étape : 4 temps quand les fiches malus existent (1 h avant, départ, soirée, arrivée) */
+.rg-cards.rg-cards-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rg-step-icon.is-red { background: var(--red-soft); color: var(--red); }
+.rg-step-label.is-red { color: var(--red); }
+
+/* --------------------------------------------------------------------------
+   Fiches malus (accueil et /regles) : façon carte à jouer, bandeau selon la rareté
+   -------------------------------------------------------------------------- */
+.mc-summary {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; max-width: 1120px;
+  padding: 14px 18px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); font-size: 16px;
+}
+.mc-summary > strong { color: var(--accent); font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; }
+.mc-summary ol { margin: 0; padding: 0; list-style: none; counter-reset: mc; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.mc-summary li { counter-increment: mc; }
+.mc-summary li::before { content: counter(mc) ". "; color: var(--accent); font-weight: 700; }
+.mc-blank { max-width: 1120px; padding-left: 14px; border-left: 3px solid var(--accent); color: var(--race-soft-text); font-size: 15px; }
+.mc-count { display: flex; flex-wrap: wrap; gap: 8px; }
+.mc-rules { align-items: stretch; }
+.mc-rule h3 { font-size: 17px; }
+.mc-rule ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
+.mc-rule li { position: relative; padding-left: 16px; color: var(--race-soft-text); font-size: 14.5px; line-height: 1.45; }
+.mc-rule li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+.mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+/* Portables et projecteurs : 2 rangées de 5, jamais de case vide (10 fiches) */
+@media (min-width: 1180px) { .mc-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.mc-grid:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 16px; }
+.mc-card {
+  --mc-band: var(--muted);
+  position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  padding: 24px 20px 18px; border-radius: 16px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border-strong);
+}
+.mc-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 6px; background: var(--mc-band); }
+.mc-card.is-rare { --mc-band: var(--blue); }
+.mc-card.is-epique { --mc-band: var(--rank-master); }
+.mc-card.is-legendaire { --mc-band: var(--accent); box-shadow: 0 0 0 1px rgba(229, 182, 77, 0.45), 0 0 26px rgba(229, 182, 77, 0.18); }
+.mc-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.mc-rarity { color: var(--race-soft-text); }
+.mc-card.is-rare .mc-rarity { color: var(--blue); }
+.mc-card.is-epique .mc-rarity { color: var(--rank-master); }
+.mc-card.is-legendaire .mc-rarity { color: var(--accent); }
+.mc-kind { color: var(--race-dim); }
+.mc-card.is-protection .mc-kind { color: var(--green); }
+.mc-emoji { font-size: 44px; line-height: 1.1; }
+.mc-name { margin: 0; font-size: 20px; line-height: 1.2; color: var(--text-strong); }
+.mc-tagline { margin: 0; font-style: italic; color: var(--race-soft-text); }
+.mc-facts { margin: 0; display: flex; flex-direction: column; gap: 9px; }
+.mc-facts dt { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--race-dim); }
+.mc-facts dd { margin: 2px 0 0; color: var(--text); font-size: 14.5px; line-height: 1.45; }
+.mc-foot { margin-top: auto; padding-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.mc-foot .chip { white-space: normal; }
+
+/* Catalogue vide : trois fiches retournées */
+.mc-backs { display: flex; flex-wrap: wrap; gap: 16px; }
+.mc-back {
+  width: 132px; aspect-ratio: 5 / 7; border-radius: 14px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 48px; font-weight: 800; color: var(--accent);
+  border: 2px solid var(--accent);
+  background: repeating-linear-gradient(45deg, var(--accent-soft) 0 10px, transparent 10px 20px), var(--surface);
+}
+
+/* --------------------------------------------------------------------------
+   Grands écrans (projecteur 1920×1080) : plus large, texte plus grand
+   -------------------------------------------------------------------------- */
+@media (min-width: 1600px) {
+  body[data-page="home"] { --maxw: 1520px; font-size: 17px; }
+  .pe-home .rg-title { font-size: 68px; max-width: 1300px; }
+  .pe-home .rg-lead { font-size: 22px; max-width: 1120px; }
+  .pe-home .rg-h2 { font-size: 38px; }
+  .pe-home .rg-intro { font-size: 18.5px; max-width: 1120px; }
+  .pe-home .rg-oneliner-text { font-size: 40px; }
+  .pe-home .rg-stat-value, .pe-home #pe-stats .rg-stat-value { font-size: 34px; }
+  .pe-toc-inner a.chip { padding: 6px 16px; font-size: 15px; }
+  .pe-home .rg-stat-label { font-size: 16px; }
+  .pe-home .rg-card p, .pe-home .rg-rules li { font-size: 16.5px; }
+  .pe-home .rg-monument { flex-basis: 240px; }
+  /* Petits textes utiles (dates, villes, intitulés, rangs) : lisibles au fond de la salle */
+  .pe-home .rg-kicker, .pe-home .race-kicker, .pe-home .rg-mon-stage, .pe-home .mc-top,
+  .pe-home .mc-facts dt, .pe-home .rg-step-label { font-size: 15px; }
+  .pe-home .rs-step-sub, .pe-home .rs-mon, .pe-home .rmini-city, .pe-home .race-banner-sub,
+  .pe-home .rg-mon-date, .pe-home .rg-place-rank, .pe-coureurs .slot .rank, .pe-home .rs-step-main strong { font-size: 16px; }
+  .pe-home .rg-note, .pe-home .rg-places p, .pe-home .rg-bonus-sub, .pe-home .slot-riot, .pe-home .pe-ctas .help { font-size: 15.5px; }
+  /* La route : le calendrier occupe toute la hauteur de la carte (plus de bloc vide à côté) */
+  .pe-home .rg-route { align-items: stretch; }
+  .pe-home .rg-calendar .race-steps { flex: 1 1 auto; justify-content: space-between; }
+  .pe-home .rg-calendar .rs-step { flex: 1 1 auto; padding: 12px 18px; gap: 16px; }
+  .pe-home .rg-calendar .rs-num { width: 34px; height: 34px; font-size: 15px; }
+  .pe-home .rg-calendar .rs-step-main strong { font-size: 20px; }
+  .pe-home .rg-missions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pe-home .rg-mission span { font-size: 15.5px; }
+  .pe-home .mc-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .pe-home .mc-facts dd, .pe-home .mc-rule li { font-size: 15.5px; }
+  .pe-home .pe-phone-url { font-size: 28px; }
+  .pe-roue .roue-chooser .roue-who strong, .pe-roue .roue-chooser-name { font-size: 28px; }
+  .pe-roue .roue-chooser-text { font-size: 18px; }
+  .pe-home[data-status="running"] .pe-hero .rg-title,
+  .pe-home[data-status="finished"] .pe-hero .rg-title { font-size: 44px; }
+}
+
+/* --------------------------------------------------------------------------
+   Écrans moyens et téléphones (360 à 430 px) : une colonne, rien ne déborde
+   -------------------------------------------------------------------------- */
+@media (max-width: 1400px) {
+  .pe-coureurs .slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1100px) {
+  .rg-cards.rg-cards-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Portables (sous le mode grand écran) : les dix pastilles tiennent sur la ligne, sans défilement */
+@media (max-width: 1599px) {
+  .pe-toc-inner { gap: 4px; }
+  .pe-toc-inner a.chip { padding: 6px 9px; font-size: 13px; }
+}
+@media (max-width: 980px) {
+  .pe-layout.home-layout { grid-template-columns: minmax(0, 1fr); }
+  .pe-layout > #home-side { order: 0; }
+  .pe-duos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .pe-home { --pe-gap: 48px; }
+  .pe-toc { margin-top: -28px; padding: 6px; border-radius: 14px; }
+  .pe-present-toggle { display: none; }
+  /* Adresse ?presentation=1 ouverte sur un téléphone : de quoi en sortir (inscription, liaison) */
+  .is-present .pe-present-toggle { display: inline-flex; }
+  .pe-coureurs .slots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pe-coureurs .slot { padding: 12px; }
+  .pe-coureurs .slot .avatar-lg { --avatar-size: 40px; }
+  .pe-coureurs .slot-head { gap: 10px; }
+  .pe-ctas, .pe-ctas .btn-row { width: 100%; }
+  .pe-ctas .btn-row .btn { flex: 1 1 auto; }
+  .pe-phone { align-self: stretch; }
+  .pe-phone-url { font-size: 20px; }
+  .pe-home[data-status="running"] .pe-hero .rg-title,
+  .pe-home[data-status="finished"] .pe-hero .rg-title { font-size: 28px; }
+}
+@media (max-width: 640px) {
+  .pe-duos { grid-template-columns: minmax(0, 1fr); }
+  .rg-cards.rg-cards-4 { grid-template-columns: minmax(0, 1fr); }
+  /* Fiches malus en carrousel : défilement dans le conteneur, jamais dans la page */
+  .mc-grid {
+    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 82%;
+    overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+    margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter) 10px; scroll-padding: 0 var(--gutter);
+  }
+  .mc-card { scroll-snap-align: start; }
+  /* Règles des fiches : même carrousel, pour ne pas allonger la page */
+  .mc-rules {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+    margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter) 10px; scroll-padding: 0 var(--gutter);
+  }
+  .mc-rules .mc-rule { flex: 0 0 86%; scroll-snap-align: start; }
+}
+/* Téléphones : une tuile par ligne (rang et Riot ID entiers), compacte : les puces à droite */
+@media (max-width: 420px) {
+  .pe-coureurs .slots { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .pe-coureurs .slot { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .pe-coureurs .slot .avatar-lg { --avatar-size: 40px; }
+  .pe-coureurs .slot-head { flex: 1 1 180px; }
+  .pe-coureurs .slot .slot-link-form, .pe-coureurs .slot .link-error { flex: 1 0 100%; order: 2; }
+  .pe-coureurs .slot-foot { flex: 0 1 auto; margin-top: 0; justify-content: flex-end; }
+  .pe-coureurs .slot-foot > span:empty { display: none; }
+  .pe-coureurs .slot-empty { min-height: 64px; }
+}
+@media (max-width: 560px) {
+  /* Barème : les 6 places tiennent sur une ligne même à 360 px */
+  .rg-places-grid { grid-template-columns: repeat(var(--places, 6), minmax(0, 1fr)); gap: 6px; }
+  .rg-place { padding: 10px 2px; }
+  .rg-place-rank { font-size: 12px; }
+  .rg-place-pts { font-size: 20px; }
+}
+@media (pointer: coarse) {
+  .pe-toc-inner a.chip { min-height: 44px; }
+}
+
+/* --------------------------------------------------------------------------
+   Mode présentation (?presentation=1 ou touche P) : une section par écran,
+   rien de privé à l'écran, contraste renforcé pour le projecteur
+   -------------------------------------------------------------------------- */
+/* Pas d'accroche du défilement (scroll-snap) : Page suivante pose déjà chaque arrêt à sa place, et
+   l'accroche « proximity » ramenait un défilement partiel sur la section suivante (bas d'une section
+   plus haute que l'écran jamais montré à 768 px) ou décalait de quelques px la fin de page. */
+body.is-present { --muted: var(--race-soft-text); }
+.is-present .pe-home { --pe-gap: 0px; }
+/* Une section = l'écran sous le sommaire, exactement : elle est posée à 12 px sous la barre (le
+   scroll-padding-top de <html>), donc 12 px de moins ; plus haute, Page suivante ferait deux pas. */
+.is-present .pe-hero,
+.is-present .pe-section {
+  min-height: calc(100vh - var(--header-h, var(--nav-h)) - 12px - var(--pe-toc-h, 60px));
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 36px 0;
+}
+.is-present .pe-toc { margin-top: 0; }
+/* Écran d'ouverture : le hero laisse la place au sommaire (en bas de l'écran, entier) */
+.is-present .pe-hero {
+  min-height: calc(100vh - var(--header-h, var(--nav-h)) - var(--pe-toc-h, 60px) - var(--space-lg, 32px));
+  padding: 12px 0 28px;
+}
+.is-present #home-side,
+.is-present .slot-link-form,
+.is-present .pe-org,
+.is-present .pe-present-hide,
+.is-present .live-strip { display: none !important; }
+.is-present .pe-layout.home-layout { grid-template-columns: minmax(0, 1fr); }
+.is-present .card, .is-present .rg-card, .is-present .rg-stat, .is-present .rg-mission,
+.is-present .rg-places, .is-present .rg-rules li, .is-present .mc-card { border-color: var(--border-strong); }
+.is-present .help, .is-present .rg-note, .is-present .rg-places p, .is-present .rg-bonus-sub,
+.is-present .mc-facts dd, .is-present .mc-rule li, .is-present .rg-mission span,
+.is-present .slot-riot, .is-present .duo-card .duo-player .sub { font-size: 16px; }
+.is-present .chip { font-size: 14px; }
+.is-present .rg-kicker, .is-present .race-kicker, .is-present .rg-mon-stage, .is-present .mc-top,
+.is-present .mc-facts dt, .is-present .rg-step-label, .is-present .section-label, .is-present .roue-pair-name,
+.is-present .race-h2, .is-present .mc-summary > strong, .is-present .rg-places h3, .is-present .duo-arrow { font-size: 15px; }
+.is-present .rs-step-sub, .is-present .rs-mon, .is-present .rmini-city, .is-present .race-banner-sub,
+.is-present .rg-mon-date, .is-present .rg-place-rank, .is-present .pe-coureurs .slot .rank { font-size: 16px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pe-toc-inner a.chip, .pe-fold-summary::before { transition: none; }
+  /* app.css y force transition-duration sur tout (transition-property vaut « all » par défaut) :
+     sans ceci, `order` s'animerait d'une frame et le sommaire lirait l'ancien ordre des sections. */
+  .pe-home > * { transition-property: none; }
+}

@@ -184,10 +184,14 @@ def test_dashboard_and_home_load_the_race_ui(client: TestClient):
 
 def test_home_hero_label_follows_the_format(client: TestClient, admin_headers: dict):
     _ok(client.patch("/api/admin/race", json={"format": "classic"}, headers=admin_headers))
-    assert "games par jour max" in client.get("/").text
+    classic = client.get("/").text
+    assert "games par jour max" in classic and 'id="pe-home"' not in classic
     _ok(client.patch("/api/admin/race", json={"format": "race"}, headers=admin_headers))
     home = client.get("/").text
-    assert "La course par étapes" in home and "parties par duo et par étape" in home
+    # Format « race » : la page de présentation de l'édition (#pe-home), titrée par la route
+    assert 'id="pe-home"' in home and "games par jour max" not in home
+    assert re.search(r'<h1 class="rg-title" id="hero-name">La course (de .+ à .+|par étapes)</h1>', home)
+    assert "parties par duo et par étape" in home
     assert 'data-format="race"' in client.get("/dashboard").text
 
 

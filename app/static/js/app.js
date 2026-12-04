@@ -1271,6 +1271,8 @@
   }
 
   App.onEvent('live_start', (d) => {
+    // Page projetée (accueil en mode présentation) : ni toast, ni son, ni notification de partie
+    if (muted('live_start')) { App.refreshLive(); return; }
     const team = teamOf(d);
     const champ = champOf(d);
     const msg = `🔴 ${who(d)}${team ? ` (${team})` : ''} lance une partie${champ ? ` — ${champ}` : ''}`;
@@ -1281,6 +1283,7 @@
     App.refreshLive();
   });
   App.onEvent('live_end', (d) => {
+    if (muted('live_end')) { App.refreshLive(); return; }
     App.toast(`⏹ ${who(d)} a terminé sa partie`, { type: 'info', timeout: 4000 });
     App.refreshLive();
   });
@@ -1288,7 +1291,7 @@
   App.onEvent('poll_done', () => { if (App.live.items.length) App.refreshLive(); });
   App.onEvent('live_update', () => App.refreshLive());
   App.onEvent('match_recorded', (d) => {
-    if (d.is_remake) return;
+    if (d.is_remake || muted('match_recorded')) return;
     const lp = d.lp_change;
     const win = d.win === true || d.win === 'true';
     const champ = champOf(d);

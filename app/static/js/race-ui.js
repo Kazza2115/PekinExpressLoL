@@ -67,7 +67,8 @@
     const h = d.getHours();
     const m = d.getMinutes();
     if (h === 0 && m === 0) return 'minuit';
-    return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
+    // Espaces insécables : « 23 h » ne se coupe jamais en fin de ligne
+    return m ? `${h}\u00A0h\u00A0${String(m).padStart(2, '0')}` : `${h}\u00A0h`;
   };
 
   RaceUI.dayLabel = function (iso, opts) {
@@ -93,7 +94,7 @@
   /* « ven. 5 déc. · 18 h → minuit ». */
   RaceUI.windowLabel = function (stage) {
     if (!stage || !stage.starts_at || !stage.ends_at) return 'Dates à venir';
-    return `${RaceUI.dayLabel(stage.starts_at, { absolute: true })} · ${RaceUI.hourLabel(stage.starts_at)} → ${RaceUI.hourLabel(stage.ends_at)}`;
+    return `${RaceUI.dayLabel(stage.starts_at, { absolute: true })}\u00A0· ${RaceUI.hourLabel(stage.starts_at)}\u00A0→\u00A0${RaceUI.hourLabel(stage.ends_at)}`;
   };
 
   RaceUI.durationLabel = function (delta) {
@@ -258,7 +259,8 @@
     if (RaceUI.isDone(stage)) return winner ? { text: winner.name, cls: 'is-winner' } : { text: 'pas de vainqueur', cls: 'is-muted' };
     if (stage.status === 'unplanned' || !stage.starts_at) return { text: 'date à venir', cls: 'is-muted' };
     const when = RaceUI.dayLabel(stage.starts_at);
-    return { text: RaceUI.isLast(race, stage) && when !== 'demain' && when !== 'ce soir' ? `finale · ${when}` : when, cls: 'is-muted' };
+    // L'étiquette dit déjà « Finale · Ville » : pas de « finale » répété sous la ville
+    return { text: when, cls: 'is-muted' };
   }
 
   RaceUI.routeMap = function (race, opts) {

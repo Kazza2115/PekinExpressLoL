@@ -86,7 +86,7 @@ MISSIONS: tuple[Mission, ...] = (
     Mission(
         "new_champion",
         "Terre inconnue",
-        "Gagnez une partie avec un champion que l'un de vous n'a jamais joué pendant le challenge.",
+        "Gagnez une partie avec un champion que l'un de vous n'a jamais joué pendant la course.",
         lambda g, ctx: any(ctx.is_new_champion(p) for p in _both(g)),
     ),
     Mission(
@@ -116,7 +116,7 @@ MISSIONS: tuple[Mission, ...] = (
     Mission(
         "vision_win",
         "Phare dans la nuit",
-        f"Gagnez une partie où l'un de vous dépasse {VISION_MIN} de score de vision.",
+        f"Gagnez une partie où l'un de vous a un score de vision supérieur à {VISION_MIN}.",
         lambda g, ctx: any(int(p.vision_score or 0) > VISION_MIN for p in _both(g)),
     ),
     Mission(

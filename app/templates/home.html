@@ -1,7 +1,121 @@
 {% extends "base.html" %}
 {% block title %}Accueil · {{ challenge.name }}{% endblock %}
+{% block head %}{% if challenge.format == 'race' %}<link rel="stylesheet" href="/static/css/roue.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/css/presentation.css?v={{ asset_v }}">{% endif %}{% endblock %}
 
 {% block content %}
+{% if challenge.format == 'race' %}
+{#- Format « race » : la page de présentation de la course (le soir de la roue). L'ordre et la
+    visibilité des sections suivent data-status (CSS, presentation.css) ; home.js remplit les
+    sections (RaceSections), roue.js pilote la roue (ids roue-*). -#}
+{% set cities = route_cities or [] %}
+<div class="pe-home" id="pe-home" data-status="{{ challenge.status }}" data-edition="{{ edition_number }}" data-max-players="{{ max_players }}">
+  <section class="pe-hero" id="pe-hero" aria-labelledby="hero-name">
+    <span class="rg-kicker" id="pe-kicker">{{ challenge.name }} · édition {{ edition_number }}</span>
+    <h1 class="rg-title" id="hero-name">{% if cities|length >= 2 %}La course de {{ cities[0] }} à {{ cities[-1] }}{% else %}La course par étapes{% endif %}</h1>
+    <p class="rg-lead" id="pe-lead">{% if cities|length >= 2 %}{{ cities|length }} soirs, {{ cities|length }} villes, et on joue toujours à deux.{% else %}On joue toujours à deux.{% endif %} Chaque soir est une étape : les LP de l’étape font la course, et la mission du soir ou le monument de la ville peuvent tout renverser.{% if race_catalogue.malus and race_catalogue.malus.cards %} Nouveauté{% if edition_number > 1 %} de l’édition {{ edition_number }}{% endif %} : les fiches malus, pour mettre des bâtons dans les roues des autres duos.{% endif %}</p>
+    <div class="hero-meta">
+      <span id="hero-status">{% if challenge.status == 'registration' %}<span class="chip chip-blue chip-lg">Inscriptions ouvertes</span>{% elif challenge.status == 'drawn' %}<span class="chip chip-gold chip-lg">Duos formés</span>{% elif challenge.status == 'running' %}<span class="chip chip-green chip-lg">Challenge en cours</span>{% else %}<span class="chip chip-lg">Terminé</span>{% endif %}</span>
+      <span class="hero-count" id="hero-count"><strong>—</strong> / {{ max_players }} joueurs inscrits</span>
+    </div>
+    <div class="pe-ctas" id="hero-cta"></div>
+    <p class="pe-phone" id="pe-phone" hidden></p>
+    <div id="pe-stats"></div>
+  </section>
+
+  <nav class="pe-toc" id="pe-toc" aria-label="Sommaire de la présentation">
+    <div class="pe-toc-inner" id="pe-toc-links">
+      <a class="chip chip-lg" href="#course" data-target="course">L’étape en direct</a>
+      <a class="chip chip-lg" href="#principe" data-target="principe">Le principe</a>
+      <a class="chip chip-lg" href="#route" data-target="route">La route</a>
+      <a class="chip chip-lg" href="#points" data-target="points">Les points</a>
+      <a class="chip chip-lg" href="#monuments" data-target="monuments">Les monuments</a>
+      <a class="chip chip-lg" href="#missions" data-target="missions">Les missions</a>
+      <a class="chip chip-lg" href="#malus" data-target="malus">Les malus</a>
+      <a class="chip chip-lg" href="#essentiel" data-target="essentiel">L’essentiel</a>
+      <a class="chip chip-lg" href="#coureurs" data-target="coureurs" id="pe-toc-coureurs">Les coureurs</a>
+      <a class="chip chip-lg" href="#roue" data-target="roue">La roue</a>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm pe-present-toggle" id="pe-present-toggle" aria-pressed="false" title="Mode présentation : une section par écran (touche P, puis Page suivante / Page précédente)">Mode présentation</button>
+  </nav>
+
+  <section class="pe-section" id="course" aria-label="La course en ce moment"{% if challenge.status == 'registration' and not route_dated %} hidden{% endif %}>
+    <div class="card race-banner" id="race-banner"><div class="skeleton" style="min-height:96px;grid-column:1/-1"></div></div>
+  </section>
+
+  <div class="pe-section" id="principe" data-section="oneliner"></div>
+  <div class="pe-section" id="route" data-section="route"></div>
+  <div class="pe-section" id="etape" data-section="steps"></div>
+  <div class="pe-section" id="points" data-section="points"></div>
+  <div class="pe-section" id="monuments" data-section="monuments"></div>
+  <div class="pe-section" id="missions" data-section="missions"></div>
+  <div class="pe-section" id="malus" data-section="malus"></div>
+  <div class="pe-section" id="essentiel" data-section="essentiel"></div>
+
+  <section class="pe-section pe-coureurs" id="coureurs" aria-labelledby="pe-coureurs-title">
+    <div class="pe-head">
+      <span class="rg-kicker">Ils prennent le départ</span>
+      <h2 class="rg-h2 pe-h2-row"><span id="pe-coureurs-title">Les coureurs</span> <span class="chip chip-lg tnum" id="pe-coureurs-count"></span></h2>
+      <p class="rg-intro" id="players-hint">Chaque joueur lie son compte LoL : seuls les comptes liés montent sur la roue.</p>
+    </div>
+    <div id="duos-section" hidden>
+      <div class="section-head"><span class="muted" id="duos-hint"></span></div>
+      <div class="grid pe-duos" id="duos-grid"></div>
+    </div>
+    <details class="pe-fold" id="pe-players-fold" open>
+      <summary class="pe-fold-summary" id="pe-players-summary">Tous les coureurs et l’inscription</summary>
+      <div id="home-root" class="home-layout pe-layout">
+        <aside id="home-side" class="stack" aria-label="Inscription">
+          <div class="card" id="register-card">
+            <h3 class="section-label">Rejoindre la course</h3>
+            <p class="notice" id="pe-wheel-note" hidden>La roue est lancée : les nouveaux inscrits seront placés par l’organisateur.</p>
+            <p class="notice" id="pe-full-note" hidden>Les {{ max_players }} places sont prises. Un désistement ? Préviens l’organisateur.</p>
+            <form id="register-form" class="stack" autocomplete="off" novalidate>
+              <div class="field">
+                <label for="reg-name">Ton pseudo pour la course</label>
+                <input id="reg-name" name="display_name" type="text" maxlength="24" placeholder="Mike" required>
+              </div>
+              <div class="field">
+                <label for="reg-riot">Ton Riot ID</label>
+                <input id="reg-riot" name="riot_id" type="text" placeholder="Pseudo#TAG" autocapitalize="off" spellcheck="false">
+                <div class="help">Dans le client LoL, clique sur ton nom en haut à droite : ton Riot ID est <code>Nom#TAG</code> (ex. <code>La Peace#CHILL</code>). Tu peux aussi le lier plus tard.</div>
+              </div>
+              <div class="form-error" id="register-error"></div>
+              <button type="submit" class="btn btn-primary" id="register-submit">Je m'inscris</button>
+            </form>
+          </div>
+          {% if demo_mode %}
+          <div class="card card-flat" id="demo-card">
+            <h3 class="section-label">Mode démo</h3>
+            <p class="help">Aucune clé Riot : les comptes sont simulés et les parties sont jouées par le robot. Pratique pour tester le site.</p>
+            <button type="button" class="btn" id="btn-demo-fill">Remplir avec des joueurs démo</button>
+          </div>
+          {% endif %}
+        </aside>
+        <div id="home-main" class="stack">
+          <div id="players-section">
+            <div class="slots" id="slots">
+              {% for i in range(max_players) %}<div class="card slot slot-empty skeleton"><span class="slot-num">Place {{ i + 1 }}</span></div>{% endfor %}
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <section class="pe-section pe-roue" id="roue" aria-labelledby="pe-roue-title">
+    <div class="pe-head">
+      <span class="rg-kicker">Le jour des choix</span>
+      <h2 class="rg-h2 pe-h2-row"><span id="pe-roue-title">La roue des duos</span> <span id="roue-status"></span></h2>
+      <p class="pe-roue-sub" id="roue-sub">Chargement…</p>
+      <p class="rg-intro" id="pe-roue-intro">{{ max_players }} joueurs, {{ max_players // 2 }} duos : c’est la roue qui décide. Chacun a pu confier en secret à l’organisateur un ban (un joueur avec qui il ne fera jamais équipe) et une préférence (un petit coup de pouce sur la roue). Les préférences sont révélées à la fin ; les bans, jamais.</p>
+    </div>
+    {% with roue_embed = true %}{% include "_roue_board.html" %}{% endwith %}
+  </section>
+
+  <div class="pe-section" id="arrivee" data-section="cta"></div>
+</div>
+{% else %}
 <section class="hero">
   <div>
     {% if challenge.format == 'race' %}
@@ -60,9 +174,13 @@
     </div>
   </div>
 </div>
+{% endif %}
+<script type="application/json" id="home-catalogue">{{ race_catalogue | tojson }}</script>
 {% endblock %}
 
 {% block scripts %}
 <script src="/static/js/race-ui.js?v={{ asset_v }}"></script>
-<script src="/static/js/home.js?v={{ asset_v }}"></script>
-{% endblock %}
+{% if challenge.format == 'race' %}<script src="/static/js/race-sections.js?v={{ asset_v }}"></script>
+{% endif %}<script src="/static/js/home.js?v={{ asset_v }}"></script>
+{% if challenge.format == 'race' %}<script src="/static/js/roue.js?v={{ asset_v }}"></script>
+{% endif %}{% endblock %}

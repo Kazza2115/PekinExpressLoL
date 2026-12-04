@@ -5,7 +5,9 @@
   const App = window.App;
   const { $, api, toast, escapeHtml: esc, avatar } = App;
 
-  const SLICE_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#06b6d4', '#f97316'];
+  // 12 couleurs : avec 12 joueurs sur la roue, aucune couleur ne revient (voisines bien contrastées)
+  const SLICE_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#06b6d4', '#f97316',
+    '#84cc16', '#14b8a6', '#6366f1', '#facc15'];
   const SPIN_MS = 5200;
   const TURNS = 5;
   const PAUSE_MS = 1800;
@@ -36,7 +38,9 @@
     notice: $('#roue-org-notice'),
     draft: $('#roue-draft'),
     draftRules: $('#roue-draft-rules'),
+    legend: $('#roue-legend'),
   };
+  const onRouePage = App.page === 'roue';
 
   let view = null; // GET /api/wheel
   let draft = null; // GET /api/admin/draft (organisateur)
@@ -46,8 +50,13 @@
   let rotation = 0; // rotation actuelle de la roue (degrés, sens horaire)
   let queue = Promise.resolve();
 
-  // Les duos sont annoncés ici même : pas de toast global en double
-  App.mutedEvents.add('draw_done');
+  // Page /roue : les duos sont annoncés ici même (toast « place aux aveux »), pas de toast global en
+  // double. Ailleurs (accueil), le toast et la notification « Les duos sont formés » d'app.js restent :
+  // ils préviennent aussi quand l'organisateur forme les duos depuis l'Admin, sans la roue.
+  if (onRouePage) App.mutedEvents.add('draw_done');
+
+  /* « de Paul », « d’Inès » (élision devant une voyelle ou un h). */
+  const deName = (name) => (/^[aeiouyhàâäéèêëîïôöûüœæ]/i.test(String(name || '')) ? `d’${name}` : `de ${name}`);
 
   const reduced = () => App.reducedMotion || document.hidden;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,7 +75,7 @@
     let acc = 0;
     return options.map((o, i) => {
       const span = ((Number(o.share) || 0) / total) * 360;
-      const slice = { option: o, start: acc, end: acc + span, color: SLICE_COLORS[i % SLICE_COLORS.length] };
+      const slice = { option: o, start: acc, end: acc + span, color: o.color || SLICE_COLORS[i % SLICE_COLORS.length] };
       acc += span;
       return slice;
     });
@@ -92,7 +101,7 @@
       const [x1, y1] = point(s.end, R);
       shape = `<path d="M0 0 L${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${span > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${s.color}"></path>`;
     }
-    return `<g class="roue-slice" data-player="${esc(o.player_id)}">${shape}${label}${span >= 24 ? pct : ''}</g>`;
+    return `<g class="roue-slice" data-player="${esc(o.player_id)}">${shape}${label}${span >= 24 && !o.color ? pct : ''}</g>`;
   }
 
   function setRotation(deg) {
@@ -209,7 +218,8 @@
     if (!reveal) return;
     const entries = reveal.entries || [];
     const s = reveal.summary || {};
-    els.revealSummary.textContent = s.wishes ? `${s.fulfilled || 0}/${s.wishes} vœu${s.wishes > 1 ? 'x' : ''} exaucé${(s.fulfilled || 0) > 1 ? 's' : ''}` : '';
+    // « 0/6 vœux exaucés » : le participe s'accorde avec « vœux » (le total)
+    els.revealSummary.textContent = s.wishes ? `${s.fulfilled || 0}/${s.wishes} vœu${s.wishes > 1 ? 'x' : ''} exaucé${s.wishes > 1 ? 's' : ''}` : '';
     els.reveal.innerHTML = entries.length
       ? entries.map((e) => `<li class="roue-reveal-item kind-${esc(e.kind)}"><span class="roue-reveal-emoji" aria-hidden="true">${esc(e.emoji)}</span><span>${segmentsHtml(e)}</span></li>`).join('')
       : '<li class="muted">Personne n\'avait de préférence : la roue a tout décidé.</li>';
@@ -229,16 +239,29 @@
       if (last) { drawWheel(last.options); landOn(last); }
       setChooser('<span class="roue-chooser-name">Tous les duos sont tirés ✨</span><span class="roue-chooser-text">validation par l\'organisateur…</span>');
     } else if (v.status === 'done') {
-      const last = (v.spins || [])[(v.spins || []).length - 1];
-      if (last) { drawWheel(last.options); landOn(last); } else drawWheel([]);
-      setChooser('<span class="roue-chooser-name">Les duos sont formés 🎉</span>');
+      // Roue figée : les joueurs, colorés par duo (et non le dernier tour, une part unique à 100 %)
+      drawWheel(duoOptions(v, byId));
+      setChooser('<span class="roue-chooser-name">Les duos sont formés 🎉</span><span class="roue-chooser-text">une couleur par duo</span>');
     } else {
       const list = v.players || [];
       drawWheel(list.map((p) => ({ player_id: p.player_id, display_name: p.display_name, share: 1 / Math.max(1, list.length) })));
       highlight(null);
       setChooser(`<span class="roue-chooser-name">La roue attend l'organisateur</span><span class="roue-chooser-text">${list.length} joueur${list.length > 1 ? 's' : ''} sur la roue</span>`);
     }
-    if (v.status !== 'idle') els.result.innerHTML = lastResultHtml(byId);
+    if (v.status === 'spinning') els.result.innerHTML = lastResultHtml(byId);
+    // La légende explique les parts et promet la révélation : inutile une fois les duos validés
+    if (els.legend) els.legend.hidden = v.status === 'done';
+    els.result.hidden = v.status === 'done'; // pas de place réservée sous la roue figée
+  }
+
+  /* Duos validés : chaque joueur une part égale, à côté de son partenaire, à la couleur du duo. */
+  function duoOptions(v, byId) {
+    const pairs = v.pairs || [];
+    const ids = pairs.reduce((n, p) => n + (p.player_ids || []).length, 0);
+    return pairs.flatMap((p) => (p.player_ids || []).map((id) => {
+      const pl = byId.get(id);
+      return { player_id: id, display_name: pl ? pl.display_name : '?', share: 1 / Math.max(1, ids), color: p.color };
+    }));
   }
 
   /* Roue figée sur le dernier partenaire tiré (arrivée en cours de route, rechargement). */
@@ -363,7 +386,7 @@
   App.connectEvents({
     wheel_started: () => refresh(true),
     wheel_spin: () => refresh(true),
-    wheel_done: () => refresh(true, (v) => { if (v && v.status === 'done') toast('🎉 Les duos sont formés : place aux aveux !', { type: 'success' }); }),
+    wheel_done: () => refresh(true, (v) => { if (onRouePage && v && v.status === 'done') toast('🎉 Les duos sont formés : place aux aveux !', { type: 'success' }); }),
     wheel_cancelled: () => refresh(true, () => toast('La roue a été annulée par l\'organisateur.', { type: 'warning' })),
     draw_done: () => refresh(false),
     challenge_reset: () => refresh(false),
@@ -439,9 +462,9 @@
       return `<div class="roue-draft-row${p.blocked ? ' is-blocked' : ''}" role="row" data-player="${esc(p.player_id)}">
         <span class="roue-draft-player" role="cell">${avatar({ name: p.display_name, src: p.icon_url, size: 'sm', color: p.rank_color })}
           <span class="roue-draft-id"><strong>${esc(p.display_name)}</strong><span class="rank" style="--rank-color:${esc(p.rank_color)}">${esc(p.rank_label)}</span></span></span>
-        <label class="roue-draft-cell" role="cell"><span class="roue-draft-label" aria-hidden="true">Ban 🚫</span><span class="sr-only">Ban de ${esc(p.display_name)}</span>
+        <label class="roue-draft-cell" role="cell"><span class="roue-draft-label" aria-hidden="true">Ban 🚫</span><span class="sr-only">Ban ${esc(deName(p.display_name))}</span>
           <select data-player="${esc(p.player_id)}" data-field="ban"${locked ? ' disabled' : ''}>${optionList(players, p.player_id, p.ban_player_id, null)}</select></label>
-        <label class="roue-draft-cell" role="cell"><span class="roue-draft-label" aria-hidden="true">Préférence 💘</span><span class="sr-only">Préférence de ${esc(p.display_name)}</span>
+        <label class="roue-draft-cell" role="cell"><span class="roue-draft-label" aria-hidden="true">Préférence 💘</span><span class="sr-only">Préférence ${esc(deName(p.display_name))}</span>
           <select data-player="${esc(p.player_id)}" data-field="pref"${locked ? ' disabled' : ''}>${optionList(players, p.player_id, p.pref_player_id, p.ban_player_id)}</select></label>
         <span class="roue-draft-notes" role="cell">${notes.join(' · ')}</span>
       </div>`;
@@ -483,7 +506,7 @@
     let pref = pick('pref');
     if (ban !== null && ban === pref) {
       pref = null;
-      toast(`Préférence de ${row.display_name} retirée : c'est maintenant son ban.`, { type: 'info', timeout: 4000 });
+      toast(`Préférence ${deName(row.display_name)} retirée : c'est maintenant son ban.`, { type: 'info', timeout: 4000 });
     }
     const rowSelects = Array.from(els.draft.querySelectorAll(`select[data-player="${pid}"]`));
     rowSelects.forEach((el) => { el.disabled = true; });
@@ -561,6 +584,7 @@
     els.logout.hidden = false;
     renderControls();
     loadDraft();
+    document.dispatchEvent(new CustomEvent('pekin:organizer', { detail: true }));
   }
 
   function lock(message) {
@@ -569,8 +593,10 @@
     els.gate.hidden = false;
     els.panel.hidden = true;
     els.stageControls.hidden = true;
+    els.notice.hidden = true;
     els.logout.hidden = true;
     els.gateError.textContent = message || '';
+    document.dispatchEvent(new CustomEvent('pekin:organizer', { detail: false }));
   }
 
   els.gate.addEventListener('submit', async (e) => {

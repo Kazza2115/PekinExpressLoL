@@ -47,9 +47,10 @@
 }
 .roue-heart { font-size: 20px; }
 .roue-legend { max-width: 520px; text-align: center; }
-.roue-stage-controls { width: 100%; align-items: center; padding-top: 14px; border-top: 1px solid var(--border); }
+/* Commandes de l'organisateur : au-dessus de la roue (le bouton et la roue tiennent dans l'écran) */
+.roue-stage-controls { width: 100%; }
 .roue-stage-controls .btn-row { justify-content: center; }
-.roue-stage-controls .notice { width: 100%; }
+.roue-org-notice { width: 100%; }
 
 /* Joueur (avatar + pseudo) */
 .roue-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
