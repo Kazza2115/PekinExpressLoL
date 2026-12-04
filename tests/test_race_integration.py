@@ -15,7 +15,7 @@ from app.services import gifs, notifications, race
 from app.services.notifications import MatchNotice, build_match_message, match_embed
 from app.services.poller import Poller
 from app.state import state
-from tests.test_discord_embeds import make_settings, mike
+from tests.test_discord_embeds import duo_rouge, lea, make_settings, mike
 from tests.test_discord_embeds import part as discord_part
 from tests.test_poller import ScriptedAPI, events_of, gold_iv, make_player, match_json
 from tests.test_race_poller import _with_sides
@@ -57,6 +57,24 @@ def test_race_card_shows_the_stage_and_the_duo_game_number():
     assert "Ne compte pas" not in embed["description"]
     content, _ = build_match_message([notice], settings=make_settings())
     assert "ne compte pas" not in content and notice.counts is True
+
+
+def test_duo_headline_says_when_the_game_does_not_count():
+    over = {**COUNTED, "counted": False, "reason": "over_quota", "label": "hors quota", "index": None}
+    notices = [
+        MatchNotice(player=mike(), team=duo_rouge(), participant=discord_part(1), lp_change=21, race=over),
+        MatchNotice(player=lea(), team=duo_rouge(), participant=discord_part(2), lp_change=19, race=over),
+    ]
+    content, _ = build_match_message(notices, settings=make_settings())
+    assert "gagne en duo" in content and content.endswith("🚫 ne compte pas (hors quota)")
+    counted = [MatchNotice(player=n.player, team=n.team, participant=n.participant, lp_change=n.lp_change, race=COUNTED)
+               for n in notices]
+    content, _ = build_match_message(counted, settings=make_settings())
+    assert "ne compte pas" not in content
+    classic = [MatchNotice(player=n.player, team=n.team, participant=n.participant, lp_change=n.lp_change, over_quota=True)
+               for n in notices]
+    content, _ = build_match_message(classic, settings=make_settings())
+    assert content.endswith("⛔ hors quota (ne compte pas)")
 
 
 def test_double_lp_line_only_for_a_counted_race_game():

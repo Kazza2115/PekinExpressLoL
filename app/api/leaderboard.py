@@ -289,12 +289,25 @@ def compute_single_player_stats(
             ).all()
         )
     partner = mates[0] if len(mates) == 1 and player.active else None
-    ids = [player.id] + ([partner.id] if partner is not None else [])
+    roster: list[Player] = []
+    if race_engine.is_race(challenge) and team is not None and team.id is not None:
+        # Course : anciens membres compris (désactivés en cours de course), leurs parties restent au duo
+        roster = list(session.exec(select(Player).where(col(Player.team_id) == team.id).order_by(col(Player.id))).all())
+    ids = list(dict.fromkeys([player.id] + ([partner.id] if partner is not None else []) + [p.id for p in roster]))
     snapshots_by, participants_by = load_history(session, [pid for pid in ids if pid is not None])
     team_jokers = load_jokers(session, [team.id]).get(team.id, []) if team is not None and team.id is not None else []
     if race_engine.is_race(challenge):
         return _race_single_player_stats(
-            challenge, player, partner, team, snapshots_by, participants_by, team_jokers, race_engine.load_stages(session), now
+            challenge,
+            player,
+            partner,
+            team,
+            roster,
+            snapshots_by,
+            participants_by,
+            team_jokers,
+            race_engine.load_stages(session),
+            now,
         )
     stats = _player_stats(
         player, challenge, team, snapshots_by.get(player.id, []), participants_by.get(player.id, []), now, team_jokers
@@ -415,7 +428,13 @@ def build_leaderboard(
 
 
 def _own_parts(player_id: int, games: list[DuoGame]) -> list[MatchParticipant]:
-    return [game.a if game.a.player_id == player_id else game.b for game in games]
+    """Participations du joueur dans les parties du duo qu'il a jouées (un duo avec remplaçant a
+    aussi des parties sans lui)."""
+    return [part for game in games for part in game.players if part.player_id == player_id]
+
+
+def _games_of(player_id: int, games: list[DuoGame]) -> list[DuoGame]:
+    return [game for game in games if any(part.player_id == player_id for part in game.players)]
 
 
 def _race_player_stats(
@@ -429,8 +448,9 @@ def _race_player_stats(
     live_number: int | None = None,
     live_joker: tuple[datetime, int] | None = None,
 ) -> PlayerStats:
-    """Stats d'un joueur en format « race » : ses parties comptées seulement (fenêtre ouverte, quota
-    désactivé, ces parties étant déjà dans le quota de leur étape) ; LP nets = somme de ses
+    """Stats d'un joueur en format « race » : ses parties comptées seulement (quota désactivé, ces
+    parties étant déjà dans le quota de leur étape) ; rang de départ et progression mesurés sur la
+    fenêtre de l'édition (début de la 1re étape → fin de la dernière) ; LP nets = somme de ses
     `counted_lp`. « Aujourd'hui » = l'étape en cours (`live_number`) et son quota (joker compris)."""
     assert player.id is not None
     mine = _own_parts(player.id, counted)
@@ -438,8 +458,8 @@ def _race_player_stats(
         player=player,
         snapshots=snapshots,
         participants=mine,
-        window_start=None,
-        window_end=None,
+        window_start=challenge.start_at,
+        window_end=challenge.end_at,
         games_limit=0,
         tz=get_settings().tz,
         now=now,
@@ -454,8 +474,9 @@ def _race_player_stats(
     stats.lp_over_quota = 0
     stats.lp_outside_window = 0
     stats.lp_over_quota_approx = False
-    stats.games_over_quota = len(over)
-    stats.over_quota_match_ids = [game.match_id for game in over]
+    mine_over = _games_of(player.id, over)
+    stats.games_over_quota = len(mine_over)
+    stats.over_quota_match_ids = [game.match_id for game in mine_over]
     stats.games_limit = limit
     stats.games_today = sum(1 for game in counted if live_number is not None and game.stage_number == live_number)
     stats.games_today_over_quota = sum(1 for game in over if live_number is not None and game.stage_number == live_number)
@@ -481,23 +502,23 @@ def _race_single_player_stats(
     player: Player,
     partner: Player | None,
     team: Team | None,
+    roster: list[Player],
     snapshots_by: dict[int, list[RankSnapshot]],
     participants_by: dict[int, list[MatchParticipant]],
     team_jokers: list[Joker],
     stages: list[Stage],
     now: datetime,
 ) -> PlayerStats:
-    """Fiche d'un joueur en format « race » (avec son coéquipier)."""
+    """Fiche d'un joueur en format « race » (avec son coéquipier). `roster` : membres du duo, anciens
+    compris."""
     assert player.id is not None
     tz = get_settings().tz
     counted: list[DuoGame] = []
     over: list[DuoGame] = []
-    if partner is not None and partner.id is not None and team is not None and team.id is not None:
-        first, second = sorted((player, partner), key=lambda p: p.id or 0)
+    if team is not None and team.id is not None and len(roster) >= 2:
         counted, over = race_engine.team_stage_games(
             team.id,
-            participants_by.get(first.id or 0, []),
-            participants_by.get(second.id or 0, []),
+            [participants_by.get(p.id or 0, []) for p in roster],
             stages,
             team_jokers,
             int(challenge.games_per_day or 0),
@@ -511,7 +532,7 @@ def _race_single_player_stats(
         player, challenge, snapshots_by.get(player.id, []), counted, over, now, live_number=live_number, live_joker=joker
     )
     if partner is not None and partner.id is not None:
-        together, _surrenders = _together(counted)
+        together, _surrenders = _together(_games_of(partner.id, _games_of(player.id, counted)))
         stats.partner = partner_record(
             stats,
             partner_id=partner.id,
@@ -523,22 +544,17 @@ def _race_single_player_stats(
 
 
 def race_counted_match_ids(session: Session, challenge: Challenge, player: Player) -> set[str]:
-    """Parties comptées (format « race ») du duo de ce joueur."""
-    if player.team_id is None or not player.active:
+    """Parties comptées (format « race ») du duo de ce joueur (anciens membres compris)."""
+    if player.team_id is None:
         return set()
-    mates = list(
-        session.exec(
-            select(Player).where(col(Player.team_id) == player.team_id, col(Player.active).is_(True)).order_by(col(Player.id))
-        ).all()
-    )
-    if len(mates) != 2:
+    roster = list(session.exec(select(Player).where(col(Player.team_id) == player.team_id).order_by(col(Player.id))).all())
+    if len(roster) < 2:
         return set()
-    _snapshots, participants_by = load_history(session, [p.id for p in mates if p.id is not None])
+    _snapshots, participants_by = load_history(session, [p.id for p in roster if p.id is not None])
     jokers = load_jokers(session, [player.team_id]).get(player.team_id, [])
     counted, _over = race_engine.team_stage_games(
         player.team_id,
-        participants_by.get(mates[0].id or 0, []),
-        participants_by.get(mates[1].id or 0, []),
+        [participants_by.get(p.id or 0, []) for p in roster],
         race_engine.load_stages(session),
         jokers,
         int(challenge.games_per_day or 0),
@@ -562,15 +578,16 @@ def build_race_leaderboard(
     # Tirage des missions dues d'abord : il valide la transaction (objets rechargés ensuite)
     stages = race_engine.load_stages(session)
     race_engine.ensure_missions_drawn(session, challenge, stages, now_utc)
-    players = list(session.exec(select(Player).where(col(Player.active).is_(True)).order_by(col(Player.id))).all())
+    everyone = race_engine.race_players(session)  # actifs + anciens membres d'un duo
+    players = [p for p in everyone if p.active]
     teams = list(session.exec(select(Team).order_by(col(Team.slot), col(Team.id))).all())
-    snapshots_by, participants_by = load_history(session, [p.id for p in players if p.id is not None])
+    snapshots_by, participants_by = load_history(session, [p.id for p in everyone if p.id is not None])
     jokers_by_team = load_jokers(session, [team.id for team in teams if team.id is not None])
     race = race_engine.compute_race(
         challenge=challenge,
         stages=stages,
         teams=teams,
-        players=players,
+        players=everyone,
         participants_by=participants_by,
         jokers_by_team=jokers_by_team,
         tz=get_settings().tz,
@@ -599,11 +616,14 @@ def build_race_leaderboard(
     team_stats: list[TeamStats] = []
     for team in teams:
         members = [stats_by_player[p.id] for p in players if p.team_id == team.id and p.id in stats_by_player]
-        together, surrenders = _together(race.counted.get(team.id or 0, []))
+        team_counted = race.counted.get(team.id or 0, [])
+        together, surrenders = _together(team_counted)
         if len(members) == 2:
+            # Parties de ces deux-là ensemble (avec un remplaçant, le duo en a aussi d'autres)
+            pair, _pair_surrenders = _together(_games_of(members[0].player_id, _games_of(members[1].player_id, team_counted)))
             for me, mate in ((members[0], members[1]), (members[1], members[0])):
                 me.partner = partner_record(
-                    me, partner_id=mate.player_id, display_name=mate.display_name, icon_url=mate.icon_url, together=together
+                    me, partner_id=mate.player_id, display_name=mate.display_name, icon_url=mate.icon_url, together=pair
                 )
         stats = compute_team_stats(team, members, together=together, together_surrenders=surrenders)
         for key, value in joker_summary(challenge, team, jokers_by_team.get(team.id or 0, []), names, now).items():

@@ -273,7 +273,11 @@ def build_stage_end(
     absent = [r.name for r in outcome.results if not r.played]
     if absent:
         lines.append(f"😴 Pas joué : {', '.join(absent)}")
-    total = len(state.stages)
+    # Course terminée avant la fin prévue (« Terminer ») : les étapes non courues n'existent plus
+    # (dates effacées) ; ni « Prochaine étape », ni « x/N » qui les compte.
+    finished = state.challenge.status == ChallengeStatus.FINISHED
+    route = [o for o in state.stages if o.stage.starts_at is not None and o.stage.ends_at is not None] if finished else list(state.stages)
+    total = len(route) or len(state.stages)
     embed = _base_embed(
         f"🏁 Arrivée à {stage.city} · étape {outcome.number}/{total}",
         "\n".join(lines) or "Aucune partie comptée.",
@@ -302,7 +306,7 @@ def build_stage_end(
     general = standings_lines(state)
     if general:
         embed["fields"].append({"name": "🏆 Classement général", "value": "\n".join(general), "inline": False})
-    following = next((o for o in state.stages if o.number > outcome.number), None)
+    following = next((o for o in route if o.number > outcome.number), None)
     if following is not None:
         when = _schedule(following.stage, settings) if following.stage.starts_at is not None else "date à venir"
         value = f"**{following.stage.city}**" + (f" · {following.stage.landmark}" if following.stage.landmark else "") + f" — {when}"

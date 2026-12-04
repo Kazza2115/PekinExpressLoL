@@ -210,3 +210,35 @@ def test_instant_draw_applies_bans(client: TestClient, engine, admin_headers) ->
 
 def test_unknown_api_path_still_404(client: TestClient) -> None:
     assert client.get("/api/wheel/nope").status_code == 404
+
+
+def test_challenge_cannot_start_while_the_wheel_spins(client: TestClient, engine, admin_headers) -> None:
+    seed(engine, 4)
+    assert client.post("/api/admin/wheel/start", headers=admin_headers).status_code == 200
+    refused = client.post("/api/admin/challenge/start", headers=admin_headers)
+    assert refused.status_code == 409 and "roue est en cours" in refused.json()["detail"]
+    with Session(engine) as session:
+        assert session.exec(select(Challenge)).one().status == ChallengeStatus.REGISTRATION
+
+
+def test_race_start_does_not_post_the_classic_rules(client: TestClient, engine, admin_headers, discord_calls) -> None:
+    from datetime import timedelta
+
+    ids = seed(engine, 2)
+    with Session(engine) as session:
+        challenge = session.exec(select(Challenge)).one()
+        challenge.format = "race"
+        challenge.start_at = utcnow() + timedelta(days=2)  # départ programmé : la v1 postait ses règles
+        challenge.end_at = utcnow() + timedelta(days=3)
+        session.add(challenge)
+        team = Team(name="Duo Rouge", color="#ef4444", slot=1)
+        session.add(team)
+        session.commit()
+        for pid in ids:
+            player = session.get(Player, pid)
+            player.team_id = team.id
+            session.add(player)
+        session.commit()
+    started = client.post("/api/admin/challenge/start", headers=admin_headers)
+    assert started.status_code == 200, started.text
+    assert discord_calls == []  # le départ de chaque étape est annoncé à son heure

@@ -207,9 +207,26 @@ def test_window_not_resynced_once_finished(client: TestClient, admin_headers: di
     challenge.status = ChallengeStatus.FINISHED
     session.add(challenge)
     session.commit()
-    _ok(client.patch("/api/admin/race/stages/2", json={"starts_at": "2026-12-20T18:00", "ends_at": "2026-12-20T23:00"},
-                     headers=admin_headers))
+    # Course terminée : les étapes sont figées (le palmarès ne bouge plus) et la fenêtre ne change pas
+    refused = client.patch("/api/admin/race/stages/2", json={"starts_at": "2026-12-20T18:00", "ends_at": "2026-12-20T23:00"},
+                           headers=admin_headers)
+    assert refused.status_code == 400 and "Course terminée" in refused.json()["detail"]
+    assert client.post("/api/admin/race/stages", json={}, headers=admin_headers).status_code == 400
+    assert client.delete("/api/admin/race/stages/2", headers=admin_headers).status_code == 400
+    assert client.post("/api/admin/race/stages/generate", json={"first_date": "2026-12-10", "count": 2},
+                       headers=admin_headers).status_code == 400
     assert as_utc(_challenge(session).end_at) == datetime(2026, 12, 11, 23, tzinfo=timezone.utc)
+
+
+def test_format_locked_once_started(client: TestClient, admin_headers: dict, session: Session):
+    challenge = _challenge(session)
+    challenge.status = ChallengeStatus.RUNNING
+    session.add(challenge)
+    session.commit()
+    refused = client.patch("/api/admin/race", json={"format": "race"}, headers=admin_headers)
+    assert refused.status_code == 400 and "avant le départ" in refused.json()["detail"]
+    # Re-choisir le format actuel n'est pas un changement : accepté
+    _ok(client.patch("/api/admin/race", json={"format": "classic"}, headers=admin_headers))
 
 
 # --------------------------------------------------------------------------- #
@@ -329,10 +346,19 @@ def test_counts_for_challenge_in_race_format(client: TestClient, live_race: dict
     rows = {r.match_id: r for r in session.exec(select(MatchParticipant).where(MatchParticipant.player_id == alice.id)).all()}
     assert counts_for_challenge(session, challenge, alice, rows["EUW1_101"]) is True
     assert counts_for_challenge(session, challenge, alice, rows["EUW1_103"]) is False  # seule
-    bench = Player(display_name="Banc", puuid="puuid-banc", active=False, team_id=alice.team_id)
-    session.add(bench)
+    # Bob désactivé en cours de course (il reste membre du duo) : leurs parties ensemble comptent toujours
+    bob = live_race["rouge"][1][1]
+    bob.active = False
+    session.add(bob)
     session.commit()
-    assert counts_for_challenge(session, challenge, bench, rows["EUW1_101"]) is False
+    bob_rows = {r.match_id: r for r in session.exec(select(MatchParticipant).where(MatchParticipant.player_id == bob.id)).all()}
+    assert counts_for_challenge(session, challenge, alice, rows["EUW1_101"]) is True
+    assert counts_for_challenge(session, challenge, bob, bob_rows["EUW1_101"]) is True
+    # Sans duo : rien ne compte
+    lonely = Player(display_name="Seul", puuid="puuid-seul-2", active=True)
+    session.add(lonely)
+    session.commit()
+    assert counts_for_challenge(session, challenge, lonely, rows["EUW1_101"]) is False
 
 
 def test_palmares_in_race_format(client: TestClient, live_race: dict):
@@ -487,3 +513,64 @@ def test_existing_database_keeps_its_classic_challenge(tmp_path):
     finally:
         db_session.set_engine(None)
         engine.dispose()
+
+
+# --------------------------------------------------------------------------- #
+# Remplacer un joueur en cours de course
+# --------------------------------------------------------------------------- #
+
+
+def test_replacing_a_player_mid_race_keeps_the_duo_history(
+    client: TestClient, live_race: dict, session: Session, admin_headers: dict
+):
+    team, (alice, bob) = live_race["rouge"]
+    before = next(t for t in _ok(client.get("/api/race"))["standings"] if t["team_id"] == team.id)
+    # Bob désactivé : il reste membre du duo (« ancien »), ses parties avec Alice restent comptées
+    body = _ok(client.patch(f"/api/admin/players/{bob.id}", json={"active": False}, headers=admin_headers))
+    assert body["player"]["team_id"] == team.id and body["player"]["active"] is False
+    after = next(t for t in _ok(client.get("/api/race"))["standings"] if t["team_id"] == team.id)
+    assert after["points"] == before["points"] and after["lp"] == before["lp"]
+    # Remplaçant choisi dans l'éditeur du duo : Bob n'est pas éjecté
+    sub = Player(display_name="Zoé", puuid="puuid-zoe")
+    session.add(sub)
+    session.commit()
+    session.refresh(sub)
+    payload = _ok(client.patch(f"/api/admin/teams/{team.id}", json={"player_ids": [alice.id, sub.id]}, headers=admin_headers))
+    assert payload["team"]["player_ids"] == [alice.id, sub.id] and payload["team"]["former_ids"] == [bob.id]
+    session.expire_all()
+    assert session.get(Player, bob.id).team_id == team.id
+    public = next(t for t in _ok(client.get("/api/state"))["teams"] if t["id"] == team.id)
+    assert public["player_ids"] == [alice.id, sub.id] and public["former_ids"] == [bob.id]
+    # Réactiver Bob : le duo a déjà deux joueurs actifs
+    refused = client.patch(f"/api/admin/players/{bob.id}", json={"active": True}, headers=admin_headers)
+    assert refused.status_code == 400 and "déjà deux joueurs actifs" in refused.json()["detail"]
+    # Supprimer le duo effacerait ses étapes : refusé pendant la course
+    refused = client.delete(f"/api/admin/teams/{team.id}", headers=admin_headers)
+    assert refused.status_code == 400 and "remplaçant" in refused.json()["detail"]
+
+
+def test_deactivating_before_the_start_still_releases_the_player(
+    client: TestClient, session: Session, admin_headers: dict
+):
+    challenge = _challenge(session)
+    challenge.format = race.FORMAT_RACE
+    session.add(challenge)
+    session.commit()
+    team, (alice, bob) = make_team(session, "Duo Rouge", "#ef4444", 1, ["Alice", "Bob"])
+    body = _ok(client.patch(f"/api/admin/players/{bob.id}", json={"active": False}, headers=admin_headers))
+    assert body["player"]["team_id"] is None
+
+
+def test_scoring_locked_once_finished(client: TestClient, admin_headers: dict, session: Session):
+    _ok(client.patch("/api/admin/race", json={"format": "race"}, headers=admin_headers))
+    challenge = _challenge(session)
+    challenge.status = ChallengeStatus.FINISHED
+    session.add(challenge)
+    session.commit()
+    config = _ok(client.get("/api/admin/race", headers=admin_headers))
+    # L'Admin renvoie tout le formulaire : sans changement du barème, accepté
+    same = {"stage_points": config["stage_points"], "mission_points": config["mission_points"],
+            "monument_points": config["monument_points"], "duo_rank_check": False}
+    _ok(client.patch("/api/admin/race", json=same, headers=admin_headers))
+    refused = client.patch("/api/admin/race", json={**same, "mission_points": 9}, headers=admin_headers)
+    assert refused.status_code == 400 and "barème" in refused.json()["detail"]

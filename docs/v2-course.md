@@ -137,8 +137,15 @@ Admin (`require_admin`) :
 
 `app.api.leaderboard.build_leaderboard` (et `compute_single_player_stats`) : en format `race`,
 les participations passées à `compute_player_stats` sont **uniquement les parties comptées**
-(en duo, dans une étape, dans le quota), avec `window_start/window_end = None`, quota désactivé,
-puis `lp_net` du joueur = somme de ses `counted_lp` sur ces parties. Les duos sont classés par
+(en duo, dans une étape, dans le quota), avec la fenêtre de l'édition (`start_at`/`end_at` du
+challenge, pour le rang de départ), quota désactivé, puis `lp_net` du joueur = somme de ses
+`counted_lp` sur ces parties.
+
+**Membres d'un duo** : une partie compte quand deux membres du duo (actifs ou non) l'ont jouée
+ensemble. Course partie, désactiver un joueur le laisse rattaché à son duo (`former_ids` dans
+`TeamPublic`) : ses parties passées restent comptées, et un remplaçant peut le rejoindre (trois
+membres, deux actifs). Avant le départ, désactiver retire le joueur de son duo (comportement v1).
+Course partie, supprimer un duo est refusé ; course terminée, les étapes et le format sont figés. Les duos sont classés par
 **points** (`TeamStats.race_points`, `race_stages_won`, `race_lp`, `position` = place au
 général). Les pages existantes (Classement, Duos, fiche joueur, Rangs, Palmarès) continuent de
 marcher sur ces données. Le palmarès en format `race` : podium par points, plus `stages`

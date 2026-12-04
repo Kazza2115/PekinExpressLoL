@@ -395,6 +395,20 @@ def duo_games(team_id: int, parts_a: Iterable[MatchParticipant], parts_b: Iterab
     return sorted(games.values(), key=lambda g: (g.end, g.match_id))
 
 
+def team_duo_games(team_id: int, member_parts: Sequence[Iterable[MatchParticipant]]) -> list[DuoGame]:
+    """Parties jouées ensemble (même camp) par deux membres du duo, toutes paires confondues.
+
+    Un duo garde ses membres partis (désactivés en cours de course) : les parties jouées avec eux
+    restent au duo, et celles du remplaçant avec le joueur resté s'y ajoutent."""
+    lists = [list(parts) for parts in member_parts]
+    games: dict[str, DuoGame] = {}
+    for i in range(len(lists)):
+        for j in range(i + 1, len(lists)):
+            for game in duo_games(team_id, lists[i], lists[j]):
+                games.setdefault(game.match_id, game)
+    return sorted(games.values(), key=lambda g: (g.end, g.match_id))
+
+
 def stage_at(end: datetime, stages: Sequence[Stage]) -> Stage | None:
     """Étape dont la fenêtre `[starts_at, ends_at)` contient la fin de partie."""
     for stage in stages:
@@ -447,17 +461,18 @@ def split_stage_quota(
 
 def team_stage_games(
     team_id: int,
-    parts_a: Iterable[MatchParticipant],
-    parts_b: Iterable[MatchParticipant],
+    member_parts: Sequence[Iterable[MatchParticipant]],
     stages: Sequence[Stage],
     jokers: Iterable[Joker],
     limit: int,
     tz: tzinfo,
 ) -> tuple[list[DuoGame], list[DuoGame]]:
-    """(comptées, hors quota) d'un duo sur toutes les étapes ; `DuoGame.stage_number` renseigné."""
+    """(comptées, hors quota) d'un duo sur toutes les étapes ; `DuoGame.stage_number` renseigné.
+
+    `member_parts` : participations de chaque membre du duo (anciens membres compris)."""
     planned = [s for s in stages if s.starts_at is not None and s.ends_at is not None]
     by_stage: dict[int, list[DuoGame]] = defaultdict(list)
-    for game in duo_games(team_id, parts_a, parts_b):
+    for game in team_duo_games(team_id, member_parts):
         stage = stage_at(game.end, planned)
         if stage is not None:
             game.stage_number = stage.number
@@ -627,8 +642,10 @@ def compute_race(
 ) -> RaceState:
     """Résultats de toutes les étapes et classement général (calcul pur, données déjà chargées).
 
-    `players` : joueurs actifs ; `participants_by` : leurs participations (toutes files, triées ou
-    non). Les missions doivent avoir été tirées avant (`ensure_missions_drawn`).
+    `players` : joueurs actifs, plus les anciens membres d'un duo (désactivés en cours de course :
+    leurs parties avec le duo restent comptées) ; `participants_by` : leurs participations (toutes
+    files, triées ou non). `RaceTeam.players` : membres actifs seulement. Les missions doivent avoir
+    été tirées avant (`ensure_missions_drawn`).
     """
     now = as_utc(now)  # type: ignore[assignment]
     places = parse_stage_points(challenge.stage_points)
@@ -645,16 +662,16 @@ def compute_race(
     for team in sorted(teams, key=lambda t: (t.slot, t.id or 0)):
         if team.id is None:
             continue
-        members = sorted((p for p in players if p.team_id == team.id and p.id is not None), key=lambda p: p.id)  # type: ignore[arg-type,return-value]
+        roster = sorted((p for p in players if p.team_id == team.id and p.id is not None), key=lambda p: p.id)  # type: ignore[arg-type,return-value]
+        members = [p for p in roster if p.active]
         jokers = list(jokers_by_team.get(team.id, []))
         race_teams[team.id] = RaceTeam(
             team.id, team.name, team.color, int(team.slot), members, stage_jokers(jokers, planned, tz)
         )
-        if len(members) == 2:
+        if len(roster) >= 2:
             counted, over = team_stage_games(
                 team.id,
-                participants_by.get(members[0].id, []),  # type: ignore[arg-type]
-                participants_by.get(members[1].id, []),  # type: ignore[arg-type]
+                [participants_by.get(p.id, []) for p in roster],  # type: ignore[arg-type]
                 ordered_stages,
                 jokers,
                 limit,
@@ -776,6 +793,15 @@ def _standings(teams: Mapping[int, RaceTeam], outcomes: Sequence[StageOutcome]) 
 # --------------------------------------------------------------------------- #
 
 
+def race_players(session: Session) -> list[Player]:
+    """Joueurs actifs et anciens membres d'un duo (désactivés, toujours rattachés à leur duo)."""
+    return list(
+        session.exec(
+            select(Player).where(col(Player.active).is_(True) | col(Player.team_id).is_not(None)).order_by(col(Player.id))
+        ).all()
+    )
+
+
 def load_race(
     session: Session, challenge: Challenge, *, now: datetime | None = None, rng: random.Random | None = None
 ) -> RaceState:
@@ -785,7 +811,7 @@ def load_race(
     stages = load_stages(session)
     ensure_missions_drawn(session, challenge, stages, now, rng)
     teams = list(session.exec(select(Team).order_by(col(Team.slot), col(Team.id))).all())
-    players = list(session.exec(select(Player).where(col(Player.active).is_(True)).order_by(col(Player.id))).all())
+    players = race_players(session)
     ids = [p.id for p in players if p.id is not None]
     participants_by: dict[int, list[MatchParticipant]] = defaultdict(list)
     if ids:

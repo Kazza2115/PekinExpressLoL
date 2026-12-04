@@ -281,12 +281,32 @@ def test_incomplete_duo_never_scores(session: Session, three_duos):
     challenge, _stages, rouge, _bleu, _vert = three_duos
     alice, bob = rouge[1]
     game(session, "EUW1_1", [alice, bob], at(1, 40))
-    bob.active = False  # remplaçant sur le banc : le duo n'est plus complet
+    bob.team_id = None  # retiré du duo : le duo n'est plus complet
     session.add(bob)
     session.commit()
     state = race.load_race(session, challenge, now=after_all())
     assert state.counted[rouge[0].id] == []
     assert state.stage(1).result(rouge[0].id).played is False
+
+
+def test_deactivated_member_keeps_the_duo_history_and_a_substitute_joins(session: Session, three_duos):
+    challenge, _stages, rouge, _bleu, _vert = three_duos
+    alice, bob = rouge[1]
+    game(session, "EUW1_1", [alice, bob], at(1, 40), lp=[20, 22])
+    # Bob part en cours de course : désactivé, il reste membre du duo
+    bob.active = False
+    session.add(bob)
+    sub = Player(display_name="Remplaçant", puuid="puuid-sub", team_id=rouge[0].id)
+    session.add(sub)
+    session.commit()
+    session.refresh(sub)
+    game(session, "EUW1_2", [alice], at(2, 30))  # Alice seule : ne compte pas
+    game(session, "EUW1_3", [alice, sub], at(2, 60), lp=[15, 17])  # avec le remplaçant : compte
+    state = race.load_race(session, challenge, now=after_all())
+    assert [g.match_id for g in state.counted[rouge[0].id]] == ["EUW1_1", "EUW1_3"]
+    assert state.stage(1).result(rouge[0].id).lp == 42 and state.stage(1).result(rouge[0].id).played
+    assert state.stage(2).result(rouge[0].id).lp == 32
+    assert [p.display_name for p in state.teams[rouge[0].id].players] == ["Alice", "Remplaçant"]
 
 
 # --------------------------------------------------------------------------- #

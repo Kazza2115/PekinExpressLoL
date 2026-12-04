@@ -148,8 +148,9 @@ def player_public(player: Player, last_solo_snapshot: RankSnapshot | None = None
     }
 
 
-def team_public(team: Team, player_ids: list[int]) -> dict[str, Any]:
-    """`TeamPublic`."""
+def team_public(team: Team, player_ids: list[int], former_ids: list[int] | None = None) -> dict[str, Any]:
+    """`TeamPublic`. `player_ids` : membres actifs ; `former_ids` : anciens membres (course par étapes :
+    joueur désactivé en cours de course, ses parties restent au duo)."""
     return {
         "id": team.id,
         "name": team.name,
@@ -158,6 +159,7 @@ def team_public(team: Team, player_ids: list[int]) -> dict[str, Any]:
         "window_start": iso(team.window_start),
         "window_end": iso(team.window_end),
         "player_ids": list(player_ids),
+        "former_ids": list(former_ids or []),
     }
 
 

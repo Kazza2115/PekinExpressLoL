@@ -568,6 +568,13 @@ def build_match_message(
         total = f" · {format_lp_delta(sum(lps))}" if all(lp is not None for lp in lps) else ""  # type: ignore[misc]
         verb = "gagne" if win else "perd"
         content = f"{'🎉' if win else '💀'} **{team.name}** ({names}) {verb} en duo{total}"
+        if first.race is not None:
+            if not first.race.get("counted"):
+                content += f" · 🚫 ne compte pas ({first.race.get('label') or 'hors course'})"
+        elif all(n.outside_window for n in notices):
+            content += " · ⏱ hors des heures du challenge (ne compte pas)"
+        elif all(n.over_quota for n in notices):
+            content += " · ⛔ hors quota (ne compte pas)"
         if gif:
             embeds.append(
                 {

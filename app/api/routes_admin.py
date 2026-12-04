@@ -42,6 +42,7 @@ from app.riot import get_api, reset_api
 from app.services import double_lp, gifs, notifications, palmares, wheel
 from app.services.announce import announce_palmares_now, announce_start_if_due, announce_start_now, announce_status
 from app.services.draw import perform_draw, team_identity
+from app.services.race import is_race
 from app.state import state
 
 log = logging.getLogger("pekin.admin")
@@ -153,9 +154,26 @@ def _last_solo_snapshot(session: Session, player_id: int) -> RankSnapshot | None
     ).first()
 
 
-def _team_player_ids(session: Session, team_id: int) -> list[int]:
-    ids = session.exec(select(Player.id).where(col(Player.team_id) == team_id).order_by(col(Player.id))).all()
+def _team_player_ids(session: Session, team_id: int, *, active: bool | None = None) -> list[int]:
+    """Membres du duo (`active` : seulement les actifs / seulement les anciens ; None : tous)."""
+    query = select(Player.id).where(col(Player.team_id) == team_id)
+    if active is not None:
+        query = query.where(col(Player.active).is_(active))
+    ids = session.exec(query.order_by(col(Player.id))).all()
     return [pid for pid in ids if pid is not None]
+
+
+def _team_payload(session: Session, team: Team) -> dict[str, Any]:
+    assert team.id is not None
+    return team_public(
+        team, _team_player_ids(session, team.id, active=True), _team_player_ids(session, team.id, active=False)
+    )
+
+
+def _race_started(challenge: Challenge) -> bool:
+    """Course par étapes partie : un joueur désactivé reste membre de son duo (ses parties avec lui
+    restent au duo ; un remplaçant peut le rejoindre)."""
+    return is_race(challenge) and challenge.status in (ChallengeStatus.RUNNING, ChallengeStatus.FINISHED)
 
 
 def _drop_live_game(player: Player) -> None:
@@ -211,7 +229,7 @@ def _ensure_teams_editable(challenge: Challenge) -> None:
         raise _bad_request(TEAMS_LOCKED_DETAIL)
 
 
-def _assign_players(session: Session, team: Team, player_ids: list[int]) -> None:
+def _assign_players(session: Session, team: Team, player_ids: list[int], *, keep_former: bool = False) -> None:
     """Remplace la composition du duo par `player_ids` (0 à 2 joueurs existants et actifs).
 
     Un joueur déjà dans un autre duo en est retiré ; les anciens membres absents de la
@@ -233,7 +251,7 @@ def _assign_players(session: Session, team: Team, player_ids: list[int]) -> None
             raise _bad_request(f"{player.display_name} est désactivé : réactive-le avant de le mettre dans un duo.")
         players.append(player)
     for member in session.exec(select(Player).where(col(Player.team_id) == team.id)).all():
-        if member.id not in unique_ids:
+        if member.id not in unique_ids and not (keep_former and not member.active):
             member.team_id = None
             session.add(member)
     for player in players:
@@ -320,6 +338,11 @@ async def start_challenge(
 ) -> dict[str, Any]:
     if challenge.status == ChallengeStatus.RUNNING:
         raise _bad_request("Le challenge est déjà en cours.")
+    try:
+        # Roue lancée et pas validée : ses duos ne sont pas encore formés
+        wheel.ensure_no_wheel_running(session)
+    except wheel.WheelConflict as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     # Accepté depuis registration / drawn / finished dès que les duos sont complets
     warnings = _check_teams_ready(session)
     settings = get_settings()
@@ -375,7 +398,9 @@ async def start_challenge(
     # Discord (optionnel) : jamais bloquant. Début déjà atteint : l'annonce « c'est parti » (GIF,
     # duos) part tout de suite ; début programmé : « tout est prêt », puis l'annonce à l'heure dite.
     try:
-        if as_utc(challenge.start_at) is not None and as_utc(challenge.start_at) <= utcnow():  # type: ignore[operator]
+        if is_race(challenge):
+            pass  # course par étapes : le départ de chaque étape est annoncé à son heure (race_announce)
+        elif as_utc(challenge.start_at) is not None and as_utc(challenge.start_at) <= utcnow():  # type: ignore[operator]
             await announce_start_if_due(settings=settings)
         else:
             await notifications.send_discord(
@@ -537,7 +562,7 @@ async def create_team(
     session.commit()
     session.refresh(team)
     assert team.id is not None
-    payload = team_public(team, _team_player_ids(session, team.id))
+    payload = _team_payload(session, team)
     bus.publish("teams_changed", {"action": "created", "team": payload})
     return {"team": payload}
 
@@ -565,11 +590,11 @@ async def patch_team(
     if "player_ids" in fields and body.player_ids is not None:
         # Composition : modifiable jusqu'à la fin du challenge (nom, couleur, fenêtre : toujours)
         _ensure_teams_editable(challenge)
-        _assign_players(session, team, list(body.player_ids))
+        _assign_players(session, team, list(body.player_ids), keep_former=_race_started(challenge))
     session.add(team)
     session.commit()
     session.refresh(team)
-    payload = team_public(team, _team_player_ids(session, team_id))
+    payload = _team_payload(session, team)
     bus.publish("teams_changed", {"action": "updated", "team": payload})
     return {"team": payload}
 
@@ -583,6 +608,8 @@ async def delete_team(
     """Supprime un duo ; ses joueurs sont désassignés (jamais supprimés)."""
     _ensure_teams_editable(challenge)
     team = _team_or_404(session, team_id)
+    if _race_started(challenge):
+        raise _bad_request(TEAM_DELETE_RACE)
     released: list[int] = []
     for member in session.exec(select(Player).where(col(Player.team_id) == team_id)).all():
         member.team_id = None
@@ -768,7 +795,10 @@ async def _announce_double_lp_decision(
 
 @router.patch("/players/{player_id}")
 async def patch_player(
-    body: PlayerPatch, player_id: EntityId, session: Session = Depends(get_session)
+    body: PlayerPatch,
+    player_id: EntityId,
+    session: Session = Depends(get_session),
+    challenge: Challenge = Depends(get_challenge),
 ) -> dict[str, Any]:
     player = _player_or_404(session, player_id)
     fields = body.model_fields_set
@@ -787,7 +817,11 @@ async def patch_player(
         player.active = body.active
         if not body.active:
             _drop_live_game(player)
-            if player.team_id is not None:
+            if player.team_id is not None and _race_started(challenge):
+                # Course partie : il reste membre de son duo (ses parties avec lui restent comptées) ;
+                # l'organisateur choisit son remplaçant dans l'éditeur du duo.
+                released_from = player.team_id
+            elif player.team_id is not None:
                 # « Désactiver (exclu du suivi et des duos) » : le duo ne garde pas un membre fantôme.
                 # Sinon l'éditeur Admin (actifs seulement) affiche « — Personne — » sous une légende
                 # « Alpha & Bravo » et « Enregistrer » sans rien toucher éjecte le joueur en silence.
@@ -798,6 +832,12 @@ async def patch_player(
             player.team_id = None
         else:
             player.team_id = _team_or_404(session, body.team_id).id
+    if fields & {"active", "team_id"} and player.active and player.team_id is not None:
+        others = _team_player_ids(session, player.team_id, active=True)
+        others = [pid for pid in others if pid != player.id]
+        if len(others) >= 2:
+            team = session.get(Team, player.team_id)
+            raise _bad_request(TEAM_FULL.format(name=player.display_name, team=team.name if team else "ce duo"))
     session.add(player)
     session.commit()
     session.refresh(player)
@@ -828,6 +868,15 @@ def _delete_player_rows(session: Session, player: Player) -> None:
     wheel.forget_player(session, player.id)  # ses bans / préférences, et ceux qui le visaient
     session.delete(player)
 
+
+TEAM_FULL = (
+    "{team} a déjà deux joueurs actifs : retire d'abord l'un d'eux du duo (éditeur des duos) "
+    "pour y remettre {name}."
+)
+TEAM_DELETE_RACE = (
+    "La course est partie : supprimer ce duo effacerait ses étapes. Pour remplacer un joueur, "
+    "désactive-le puis choisis son remplaçant dans le duo."
+)
 
 DEMO_REMOVED_HINT_RUNNING = (
     "Le challenge est toujours en cours : les duos sont figés. Clique « Réinitialiser » "

@@ -397,6 +397,7 @@
   const ar = {
     formats: $('#ar-formats'),
     classicNote: $('#ar-classic-note'),
+    formatLocked: $('#ar-format-locked'),
     race: $('#ar-race'),
     settings: $('#ar-settings'),
     scale: $('#ar-scale'),
@@ -487,8 +488,13 @@
       btn.setAttribute('aria-checked', on ? 'true' : 'false');
       btn.classList.toggle('is-active', on);
     });
+    // Le format ne change pas pendant ni après une édition (il recalculerait son palmarès)
+    const status = (state && state.challenge && state.challenge.status) || 'registration';
+    const locked = status === 'running' || status === 'finished';
+    $$('[data-format]', ar.formats).forEach((btn) => { btn.disabled = locked; });
+    if (ar.formatLocked) ar.formatLocked.hidden = !locked;
     ar.race.hidden = !race;
-    ar.classicNote.hidden = race;
+    ar.classicNote.hidden = race || locked;
     ar.wheelClassic.hidden = race;
     ar.wheelLink.classList.toggle('btn-primary', race);
     // Challenge : en course, la fenêtre suit les étapes et le quota se règle dans « Course »
@@ -514,7 +520,7 @@
 
   ar.formats.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-format]');
-    if (!btn || btn.dataset.format === currentFormat()) return;
+    if (!btn || btn.disabled || btn.dataset.format === currentFormat()) return;
     const target = btn.dataset.format;
     const status = (state && state.challenge && state.challenge.status) || 'registration';
     const started = status === 'running' || status === 'finished';
@@ -1185,7 +1191,7 @@
           ${readOnly ? '' : `<div class="ta-actions">
             <button type="submit" class="btn btn-sm btn-primary">Enregistrer</button>
             <button type="button" class="btn btn-sm btn-danger" data-delete-team="${t.id}">Supprimer</button>
-            <span class="ta-meta">${ids.length ? ids.map((id) => esc(playerName(id))).join(' & ') : 'Aucun joueur'}${ids.length < 2 ? ' · duo incomplet' : ''}</span>
+            <span class="ta-meta">${ids.length ? ids.map((id) => esc(playerName(id))).join(' & ') : 'Aucun joueur'}${ids.length < 2 ? ' · duo incomplet' : ''}${(t.former_ids || []).length ? ` · remplacé : ${(t.former_ids || []).map((id) => esc(playerName(id))).join(', ')} (ses parties restent au duo)` : ''}</span>
           </div>`}
         </form>`;
       }).join('');
@@ -1333,6 +1339,7 @@
         if (r === undefined) input.checked = !active;
         else if (active) toast('Joueur réactivé.', { type: 'success', timeout: 3000 });
         else if (!hadDuo) toast('Joueur désactivé.', { type: 'success', timeout: 3000 });
+        else if (r && r.player && r.player.team_id) toast('Joueur désactivé. Il reste dans son duo pour que ses parties de la course comptent toujours : choisis son remplaçant dans l\'éditeur du duo.', { type: 'success', timeout: 8000 });
         else if (teamsReadOnly()) toast('Joueur désactivé et retiré de son duo. Les duos étant figés, le réactiver ne l\'y remettra pas avant une réinitialisation.', { type: 'warning', timeout: 8000 });
         else toast('Joueur désactivé et retiré de son duo.', { type: 'success', timeout: 4000 });
         await load();

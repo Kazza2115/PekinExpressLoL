@@ -474,21 +474,26 @@
     const pid = parseInt(select.dataset.player, 10);
     const row = (draft.players || []).find((p) => p.player_id === pid);
     if (!row) return;
-    const value = select.value ? parseInt(select.value, 10) : null;
-    let ban = row.ban_player_id;
-    let pref = row.pref_player_id;
-    if (select.dataset.field === 'ban') ban = value; else pref = value;
+    // Les deux listes de la ligne (et non l'état serveur) : deux changements rapprochés ne s'écrasent pas
+    const pick = (field) => {
+      const el = els.draft.querySelector(`select[data-player="${pid}"][data-field="${field}"]`);
+      return el && el.value ? parseInt(el.value, 10) : null;
+    };
+    const ban = pick('ban');
+    let pref = pick('pref');
     if (ban !== null && ban === pref) {
       pref = null;
       toast(`Préférence de ${row.display_name} retirée : c'est maintenant son ban.`, { type: 'info', timeout: 4000 });
     }
-    select.disabled = true;
+    const rowSelects = Array.from(els.draft.querySelectorAll(`select[data-player="${pid}"]`));
+    rowSelects.forEach((el) => { el.disabled = true; });
     try {
       draft = await adminCall(`/api/admin/draft/${pid}`, { method: 'PUT', body: { ban_player_id: ban, pref_player_id: pref } });
       renderDraft();
       renderControls();
     } catch (err) {
       App.toastError(err);
+      rowSelects.forEach((el) => { el.disabled = false; });
       loadDraft();
     }
   });

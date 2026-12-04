@@ -14,7 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
-from app.db.models import Challenge, ChallengeStatus, Player, Queue, utcnow
+from app.db.models import Challenge, ChallengeStatus, Joker, Player, Queue, Stage, utcnow
+from app.db.session import as_utc
 from app.services import race
 from tests.test_race_engine import add_stages, game, make_team
 
@@ -112,13 +113,17 @@ def test_player_matches_carry_the_race_flags(client: TestClient, race_games: dic
     chloe = race_games["chloe"]
     remake = {m["match_id"]: m for m in _ok(client.get(f"/api/players/{chloe.id}"))["matches"]}["EUW1_8"]
     assert remake["is_remake"] is True and remake["race"]["reason"] == "remake" and remake["race"]["stage"] == 2
-    # Un joueur désactivé : ses parties ne comptent plus, et son coéquipier se retrouve sans duo complet
+    # Bob désactivé en cours de course : il reste membre du duo, leurs parties ensemble comptent toujours
     bob = session.get(Player, race_games["bob"].id)
     bob.active = False
     session.add(bob)
     session.commit()
     bench = {m["match_id"]: m for m in _ok(client.get(f"/api/players/{bob.id}"))["matches"]}
-    assert bench["EUW1_1"]["race"]["reason"] == "inactive"
+    assert bench["EUW1_1"]["race"]["counted"] is True
+    # Bob retiré du duo : Alice se retrouve sans duo complet
+    bob.team_id = None
+    session.add(bob)
+    session.commit()
     assert _feed_flags(client)[("Alice", "EUW1_1")]["race"]["reason"] == "no_duo"
 
 
@@ -226,3 +231,19 @@ def test_race_ui_renders_and_escapes_everything(client: TestClient, race_games: 
     # Classement général : une colonne par ville + total
     assert out["standings"].count('class="center rs-city-col') == 3
     assert "Barème d’une étape" in out["points"] and "1er · 10 pts" in out["points"]
+
+
+def test_race_flags_limit_includes_the_duo_joker(client: TestClient, race_games: dict, session: Session):
+    alice = race_games["alice"]
+    stage1 = session.exec(select(Stage).where(Stage.number == 1)).one()
+    start = as_utc(stage1.starts_at)
+    # Joker de Rouge activé pendant l'étape 1, avant sa 3e partie : 1 partie en plus → elle compte
+    session.add(Joker(team_id=alice.team_id, day=start.astimezone(race.get_settings().tz).strftime("%Y-%m-%d"),
+                      activated_at=start + timedelta(minutes=70), extra_games=1))
+    session.commit()
+    matches = {m["match_id"]: m for m in _ok(client.get(f"/api/players/{alice.id}"))["matches"]}
+    assert matches["EUW1_3"]["race"]["counted"] is True and matches["EUW1_3"]["race"]["limit"] == 3
+    assert matches["EUW1_3"]["race"]["index"] == 3
+    # Chloé (Bleu, sans joker) : quota normal
+    chloe = {m["match_id"]: m for m in _ok(client.get(f"/api/players/{race_games['chloe'].id}"))["matches"]}
+    assert chloe["EUW1_6"]["race"]["limit"] == 2

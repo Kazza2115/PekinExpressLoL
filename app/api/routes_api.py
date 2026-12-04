@@ -203,9 +203,13 @@ def _player_public_fresh(session: Session, player: Player) -> dict[str, Any]:
 
 
 def _teams_public(teams: list[Team], players: list[Player]) -> list[dict[str, Any]]:
-    return [
-        team_public(team, [p.id for p in players if p.team_id == team.id and p.id is not None]) for team in teams
-    ]
+    return [_team_public_of(team, [p for p in players if p.team_id == team.id]) for team in teams]
+
+
+def _team_public_of(team: Team, members: list[Player]) -> dict[str, Any]:
+    """Duo et ses membres : actifs (`player_ids`) et anciens (`former_ids`, désactivés en course)."""
+    ordered = sorted((p for p in members if p.id is not None), key=lambda p: p.id or 0)
+    return team_public(team, [p.id for p in ordered if p.active], [p.id for p in ordered if not p.active])  # type: ignore[misc]
 
 
 def _teams_by_id(session: Session, team_ids: set[int]) -> dict[int, Team]:
@@ -466,8 +470,8 @@ def get_player(
     snapshots = _solo_snapshots(session, [player_id]).get(player_id, [])
     team_dict = None
     if team is not None:
-        mates = session.exec(select(Player.id).where(col(Player.team_id) == team.id).order_by(col(Player.id))).all()
-        team_dict = team_public(team, [pid for pid in mates if pid is not None])
+        mates = list(session.exec(select(Player).where(col(Player.team_id) == team.id)).all())
+        team_dict = _team_public_of(team, mates)
     matches = [
         {**match_row(participant, player), "over_quota": participant.match_id in over_quota_ids}
         for participant in participants

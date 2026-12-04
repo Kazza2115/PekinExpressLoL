@@ -144,6 +144,22 @@ async def test_stage_end_message(session: Session, course):
     assert embeds[0]["fields"][-1]["value"] == "C'était la dernière étape : place au palmarès !"
 
 
+async def test_stage_end_after_an_early_finish(session: Session, course):
+    challenge, stages, rouge, _bleu = course
+    game(session, "EUW1_1", rouge[1], at(2, 40), lp=[20, 20])
+    # « Terminer » pendant l'étape 2 : elle s'arrête là, l'étape 3 n'aura pas lieu
+    challenge.status = ChallengeStatus.FINISHED
+    challenge.end_at = at(2, 60)
+    session.add(challenge)
+    race.close_stages_at(session, challenge)
+    session.commit()
+    state = race.load_race(session, challenge, now=at(2, 60 + 31))
+    content, embeds = race_announce.build_stage_end(state, state.stage(2), settings=make_settings())
+    assert "Arrivée à Lyon" in content and "étape 2/2" in embeds[0]["title"]
+    assert embeds[0]["fields"][-1]["value"] == "C'était la dernière étape : place au palmarès !"
+    assert "date à venir" not in str(embeds)
+
+
 async def test_messages_stay_within_discord_limits(session: Session):
     challenge = race_challenge(session, games_per_day=0)
     stages = add_stages(session, 2, monument="spheres")

@@ -49,6 +49,12 @@ explique tout aux joueurs, avec les vraies dates et les vrais réglages.
    la roue en direct ; « Valider les duos » les crée et poste les duos et la révélation des
    préférences sur Discord.
 5. **Admin → Démarrer** (avant la 1re étape) : la course suit ensuite les étapes toute seule.
+   Une fois la course partie, le format ne change plus ; une fois terminée, les étapes non plus.
+
+**Un joueur abandonne en cours de course ?** Admin → Joueurs : désactive-le. Il reste rattaché à
+son duo (« remplacé ») : les parties qu'il a jouées avec son coéquipier restent comptées. Choisis
+ensuite son remplaçant dans l'éditeur du duo ; les parties du remplaçant avec le joueur resté
+comptent à partir de là. (Supprimer le duo ou le joueur effacerait ses étapes : à éviter.)
 
 Le format **Classique** (la v1 ci-dessous : LP nets sur un week-end, quota par joueur et par
 jour) reste disponible au même endroit.

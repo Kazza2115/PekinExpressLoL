@@ -21,7 +21,7 @@ from app.api.deps import get_challenge, require_admin
 from app.api.routes_admin import parse_datetime
 from app.api.serializers import challenge_to_dict
 from app.config import get_settings
-from app.db.models import Challenge, Stage
+from app.db.models import Challenge, ChallengeStatus, Stage
 from app.db.session import as_utc, get_session
 from app.events import bus
 from app.services import missions, monuments, race
@@ -181,10 +181,15 @@ async def patch_race_config(
 ) -> dict[str, Any]:
     """Format (« classic » / « race »), barème des places, points mission / monument, contrôle des rangs."""
     fields = body.model_fields_set
-    if "format" in fields and body.format is not None:
+    if "format" in fields and body.format is not None and body.format != (challenge.format or race.FORMAT_CLASSIC):
+        if challenge.status in (ChallengeStatus.RUNNING, ChallengeStatus.FINISHED):
+            # Changer de format recalculerait l'édition (et son palmarès) avec d'autres règles
+            raise _bad_request(FORMAT_LOCKED)
         challenge.format = body.format
         if body.format == race.FORMAT_RACE and not race.load_stages(session):
             race.create_default_stages(session)
+    if challenge.status == ChallengeStatus.FINISHED and _scoring_changes(body, fields, challenge):
+        raise _bad_request(SCORING_LOCKED)  # le classement final (et le palmarès) ne bougent plus
     if "stage_points" in fields and body.stage_points is not None:
         challenge.stage_points = json.dumps([int(v) for v in body.stage_points])
     if "mission_points" in fields and body.mission_points is not None:
@@ -199,12 +204,48 @@ async def patch_race_config(
     return _publish(session, challenge)
 
 
+FORMAT_LOCKED = (
+    "Le format se choisit avant le départ : pour la prochaine édition, clique « Réinitialiser » et choisis "
+    "le format (l'édition en cours est gardée dans le Palmarès)."
+)
+STAGES_LOCKED = "Course terminée : les étapes ne se modifient plus. Pour une nouvelle édition, clique « Réinitialiser »."
+
+
+SCORING_LOCKED = "Course terminée : le barème et le quota ne se modifient plus (le classement final est figé)."
+
+
+def _scoring_changes(body: RacePatch, fields: set[str], challenge: Challenge) -> bool:
+    """Le corps change le barème ou le quota (l'Admin renvoie tout le formulaire : seuls les vrais
+    changements comptent)."""
+    current = {
+        "stage_points": race.parse_stage_points(challenge.stage_points),
+        "mission_points": challenge.mission_points,
+        "monument_points": challenge.monument_points,
+        "games_per_day": challenge.games_per_day,
+    }
+    for name, value in current.items():
+        new = getattr(body, name, None)
+        if name in fields and new is not None:
+            if name == "stage_points":
+                if [int(v) for v in new] != list(value):
+                    return True
+            elif int(new) != int(value or 0):
+                return True
+    return False
+
+
+def _ensure_stages_editable(challenge: Challenge) -> None:
+    if challenge.status == ChallengeStatus.FINISHED:
+        raise _bad_request(STAGES_LOCKED)
+
+
 @admin_router.post("/stages/generate")
 async def generate_stages(
     body: GenerateIn, session: Session = Depends(get_session), challenge: Challenge = Depends(get_challenge)
 ) -> dict[str, Any]:
     """Planifie `count` étapes consécutives, un soir par jour à partir de `first_date` (villes,
     monuments et missions gardés par numéro)."""
+    _ensure_stages_editable(challenge)
     first = _parse_first_date(body.first_date)
     try:
         start = race.parse_hhmm(body.start)
@@ -222,6 +263,7 @@ async def add_stage(
     challenge: Challenge = Depends(get_challenge),
 ) -> dict[str, Any]:
     """Ajoute une étape à la fin (ville par défaut ; sans dates, le lendemain de la dernière étape)."""
+    _ensure_stages_editable(challenge)
     body = body or StageIn()
     stages = race.load_stages(session)
     if len(stages) >= race.MAX_STAGES:
@@ -249,6 +291,7 @@ async def patch_stage(
     challenge: Challenge = Depends(get_challenge),
 ) -> dict[str, Any]:
     """Ville, monument, dates, mission (null : tirage au sort), quête et ses paramètres."""
+    _ensure_stages_editable(challenge)
     stages = race.load_stages(session)
     stage = next((s for s in stages if s.number == number), None)
     if stage is None:
@@ -265,6 +308,7 @@ async def delete_stage(
     number: StageNumber, session: Session = Depends(get_session), challenge: Challenge = Depends(get_challenge)
 ) -> dict[str, Any]:
     """Supprime une étape ; les suivantes sont renumérotées."""
+    _ensure_stages_editable(challenge)
     stages = race.load_stages(session)
     stage = next((s for s in stages if s.number == number), None)
     if stage is None:

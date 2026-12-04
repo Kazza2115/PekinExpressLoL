@@ -71,13 +71,24 @@ def race_game_flags(
                 for part in game.players:
                     target[(int(part.player_id), game.match_id)] = game
     planned = [o.stage for o in race_state.stages if o.stage.starts_at is not None and o.stage.ends_at is not None]
-    limit = int(race_state.challenge.games_per_day or 0)
+    base_limit = int(race_state.challenge.games_per_day or 0)
+
+    def limit_for(team_id: int | None, stage_number: int | None) -> int:
+        """Quota du duo pour l'étape : parties par étape + parties en plus de son joker."""
+        team = race_state.teams.get(team_id) if team_id is not None else None
+        joker = team.jokers.get(stage_number) if team is not None and stage_number is not None else None
+        return base_limit + (int(joker[1]) if joker is not None else 0)
+
     names = dict(race_state.names)
     names.update({pid: p.display_name for pid, p in players.items()})
     out: dict[tuple[int, str], dict[str, Any]] = {}
     for part in participants:
         key = (int(part.player_id), part.match_id)
         stage = race_engine.stage_at(game_end_of(part), planned)
+        game = counted.get(key) or over.get(key)
+        player = players.get(int(part.player_id))
+        team_id = game.team_id if game is not None else (player.team_id if player is not None else None)
+        limit = limit_for(team_id, stage.number if stage is not None else None)
         flags: dict[str, Any] = {
             "counted": False,
             "stage": stage.number if stage is not None else None,
