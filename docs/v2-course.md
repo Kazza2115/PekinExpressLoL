@@ -1,0 +1,205 @@
+# Pékin Express LoL — v2 « la course par étapes » : spécification
+
+Document de référence de la v2. Tout ce qui n'est pas décrit ici garde le comportement de la v1
+(LP nets, double LP retiré, remakes exclus, abandons, palmarès, bot Discord, présence…).
+
+## 1. Le format
+
+- Un challenge a un **format** : `classic` (v1, inchangé) ou `race` (v2). `Challenge.format`,
+  défaut `classic` pour une ligne existante (l'édition 1 reste intacte) ; une base neuve et la
+  réinitialisation créent un challenge `race` (choix proposé dans la fenêtre « Réinitialiser »).
+- **Toujours en duo** (format `race`) : une partie ne compte que si **les deux joueurs du duo** y
+  sont, **dans la même équipe** (`MatchParticipant.team_side` égal et connu), en **Solo/Duo**
+  (`queue == SOLO`), hors remake. Une partie jouée seul, en Flex ou contre son coéquipier ne
+  compte pas (ni LP, ni stats, ni mission, ni monument).
+- **Étapes** : N étapes (défaut 5), chacune une fenêtre `[starts_at, ends_at)` (défaut un soir,
+  18:00 → 00:00, fuseau `Settings.tz`). Une partie compte pour l'étape où elle **se termine**
+  (`game_end_of`). Une partie terminée hors de toute étape ne compte pas.
+- **Quota** : `Challenge.games_per_day` = parties **par duo et par étape** (défaut 10) ; les
+  premières parties en duo (ordre de fin) comptent, les suivantes sont « hors quota ». Le joker
+  v1 reste : un joker activé le jour de l'étape ajoute `joker_extra_games` parties pour les
+  parties terminées après son activation (même règle que `split_daily_quota`).
+- La fenêtre du challenge (`start_at`, `end_at`) suit les étapes : `start_at` = début de
+  l'étape 1, `end_at` = fin de la dernière (recalculés à chaque modification des étapes tant
+  que le challenge n'est pas terminé). « Démarrer » reste nécessaire (statut `running`).
+
+## 2. Les points
+
+- **LP d'étape d'un duo** = somme, sur ses parties comptées de l'étape, de `counted_lp` des deux
+  joueurs (double LP déjà retiré). Un `lp_change` inconnu compte 0 et marque l'étape
+  `lp_pending` pour ce duo (affiché « LP en attente »).
+- **Classement d'étape** : les duos qui ont joué au moins une partie comptée, triés par LP
+  d'étape décroissants, puis victoires comptées décroissantes, puis `Team.slot`. Points de place
+  : barème `Challenge.stage_points` (JSON, défaut `[10, 7, 5, 3, 2, 1]`) ; au-delà de la liste :
+  0. Un duo **qui n'a pas joué** ne marque rien et apparaît après les autres (« pas joué »).
+- **Mission du soir** : `+Challenge.mission_points` (défaut 3) pour **chaque** duo qui la réussit
+  dans une partie comptée de l'étape.
+- **Monument** : `+Challenge.monument_points` (défaut 10) pour le **premier** duo qui réussit la
+  quête dans une partie comptée de l'étape (le premier = `game_end` le plus tôt de la partie qui
+  la valide ; deux duos validés par des parties terminées à la même seconde se le partagent).
+  Une seule conquête par monument ; personne → « invaincu ».
+- **Points d'étape** = place + mission + monument. **Classement général** = somme des points
+  des étapes (terminées et en cours, ces dernières « provisoires »), départage : nombre
+  d'étapes gagnées (1re place), puis somme des LP d'étape, puis `slot`.
+- Une étape est **provisoire** jusqu'à `ends_at + 30 min` (les derniers résultats Riot
+  arrivent), puis **définitive**.
+
+## 3. Missions (catalogue `app/services/missions.py`)
+
+Une mission = `key`, `title`, `description` (FR, une phrase « Gagnez … »), et un test sur une
+partie comptée du duo (les deux lignes `MatchParticipant` + l'historique). Réussie si **une**
+partie comptée de l'étape la valide. Catalogue :
+
+| key | description |
+|---|---|
+| `new_champion` | Gagnez une partie avec un champion que l'un de vous n'a jamais joué pendant le challenge (aucune partie Solo/Duo enregistrée de ce joueur sur ce champion avant celle-ci, depuis `start_at`). |
+| `both_kda` | Gagnez une partie où vous avez tous les deux un KDA d'au moins 4. |
+| `first_blood` | Gagnez une partie où l'un de vous fait le premier sang. |
+| `long_win` | Gagnez une partie de plus de 35 minutes. |
+| `fast_win` | Gagnez une partie en moins de 25 minutes. |
+| `vision_win` | Gagnez une partie où l'un de vous dépasse 60 de score de vision. |
+| `damage_win` | Gagnez une partie où l'un de vous fait au moins 35 % des dégâts de son équipe. |
+| `kp_win` | Gagnez une partie avec au moins 65 % de participation aux kills chacun. |
+
+KDA = `stats.kda(kills, deaths, assists)` ((K + A) / D, D ≥ 1). `Stage.mission_key` : choisi
+par l'organisateur, ou `None` = **tirée au sort** au départ de l'étape (« l'enveloppe »), sans
+répéter une mission déjà tirée dans le challenge tant que c'est possible ; le tirage est
+enregistré sur l'étape (`mission_key`) au moment de l'annonce de départ (ou au premier calcul
+après `starts_at`).
+
+## 4. Monuments (`app/services/monuments.py`)
+
+Une quête = `key`, `title`, `rule` (FR), paramètres réglables (`Stage.monument_params`, JSON,
+défauts ci-dessous), un évaluateur sur les **parties comptées de l'étape** du duo, dans l'ordre
+de fin, qui renvoie `done`, `done_at` (fin de la partie qui valide), `progress`
+(`{"value": x, "target": y, "label": "Série 2/3"}`) pour l'affichage.
+
+| key | ville par défaut | titre | règle | paramètres |
+|---|---|---|---|---|
+| `jet` | Genève · Jet d'eau | Le Jet qui ne retombe pas | L'un de vous enchaîne 3 victoires d'affilée avec un KDA ≥ 4 à chaque fois ; une défaite ou un KDA plus bas et le jet retombe à zéro. Compteur par joueur, sur les parties comptées. | `streak`=3, `kda`=4 |
+| `miracle` | Lyon · Basilique de Fourvière | Le Miracle de Fourvière | L'un de vous gagne sans mourir avec au moins 20 kills + assists. | `ka`=20 |
+| `piliers` | Paris · Tour Eiffel | Les 4 piliers de la Dame de fer | L'un de vous gagne avec un quadrakill ou un pentakill (`largest_multi_kill` ≥ 4 ou `quadra_kills + penta_kills` ≥ 1), ou avec au moins 33 assists. | `assists`=33 |
+| `spheres` | Bruxelles · Atomium | Les 9 sphères de l'Atomium | Gagnez avec au moins 9 kills + assists chacun et 1 mort maximum à vous deux. | `ka`=9, `deaths`=1 |
+| `chefs` | Amsterdam · Rijksmuseum | Les chefs-d'œuvre du Rijksmuseum | L'un de vous signe 3 victoires avec un KDA ≥ 8, chacune avec un champion différent. | `count`=3, `kda`=8 |
+
+Progression affichée : `jet` = meilleure série en cours du duo (« Série 2/3 ») ; `miracle` =
+meilleure victoire sans mort (« 14/20 K+A sans mourir ») ; `piliers` = meilleur des deux (« 21/33
+assists » ou « Quadrakill ! ») ; `spheres` = meilleure victoire (« 7/9 · 10/9 · 2 morts ») ;
+`chefs` = chefs-d'œuvre du meilleur joueur (« 2/3 : Ahri, Lux »). Un monument conquis par un
+autre duo est « raté » pour les autres.
+
+## 5. Étapes (`Stage`) et villes
+
+`Stage` : `id`, `number` (1..N, unique), `city`, `landmark`, `starts_at`, `ends_at` (UTC,
+nullable tant que non planifiées), `mission_key` (nullable), `monument_key`, `monument_params`
+(JSON texte, nullable = défauts), `start_announced_at`, `end_announced_at`,
+`monument_announced_at` (nullable), `created_at`. Étapes par défaut (sans dates) :
+Genève/Jet d'eau/`jet`, Lyon/Basilique de Fourvière/`miracle`, Paris/Tour Eiffel/`piliers`,
+Bruxelles/Atomium/`spheres`, Amsterdam/Rijksmuseum/`chefs`. Coordonnées connues des villes pour la
+carte (`app/services/race.py: CITY_COORDS`, lat/lon) : Genève, Lyon, Paris, Bruxelles, Amsterdam,
+Londres, Lausanne, Zurich, Annecy, Marseille, Milan, Turin, Barcelone, Berlin, Rome, Munich,
+Strasbourg, Bordeaux, Lille, Nice ; ville inconnue → placée sur un tracé schématique.
+
+Génération : `POST /api/admin/race/stages/generate {first_date: "AAAA-MM-JJ", start: "18:00",
+end: "00:00", count: 5}` crée/replace N étapes consécutives (un soir par jour ; `end` ≤ `start`
+= le lendemain), en gardant villes/monuments/missions existants par numéro.
+
+## 6. API
+
+Public :
+- `GET /api/race` → `{format, status, points: {places: [...], mission, monument},
+  current_stage, next_stage, stages: [StageView], standings: [Standing], generated_at}`.
+  - `StageView` = `{number, city, landmark, lat, lon, starts_at, ends_at, status:
+    "unplanned"|"upcoming"|"live"|"provisional"|"final", mission: {key, title, description,
+    points, drawn} | null (null tant qu'une mission tirée au sort n'est pas révélée),
+    monument: {key, title, rule, points, conquered: [{team_id, name, color, at, detail}],
+    progress: {team_id: {done, label, value, target}}}, results: [{position|null, team_id,
+    name, color, lp, lp_pending, games, wins, over_quota, place_points, mission_done,
+    mission_points, monument_points, points, played}]}`.
+  - `Standing` = `{position, team_id, name, color, players: [{player_id, display_name,
+    icon_url}], points, stages_won, lp, per_stage: [points|null], provisional}`.
+- `GET /api/race/teams/{team_id}` → vue d'un duo pour l'étape en cours (servira à l'application
+  compagnon) : `{team, stage, position, points, mission: {..., done}, monument: {..., progress,
+  conquered_by_other}, remaining_games}`.
+
+Admin (`require_admin`) :
+- `GET /api/admin/race` → config : `{format, stage_points, mission_points, monument_points,
+  games_per_day, duo_rank_check, stages: [stage complète + monument_params effectifs],
+  missions: catalogue, monuments: catalogue}`.
+- `PATCH /api/admin/race` → met à jour `format`, `stage_points`, `mission_points`,
+  `monument_points`, `duo_rank_check`.
+- `POST /api/admin/race/stages/generate` (ci-dessus), `PATCH /api/admin/race/stages/{number}`
+  (`city`, `landmark`, `starts_at`, `ends_at`, `mission_key` (ou `null` = tirage),
+  `monument_key`, `monument_params`), `POST /api/admin/race/stages` (ajoute une étape),
+  `DELETE /api/admin/race/stages/{number}` (renumérote).
+
+## 7. Intégration aux stats existantes (format `race`)
+
+`app.api.leaderboard.build_leaderboard` (et `compute_single_player_stats`) : en format `race`,
+les participations passées à `compute_player_stats` sont **uniquement les parties comptées**
+(en duo, dans une étape, dans le quota), avec `window_start/window_end = None`, quota désactivé,
+puis `lp_net` du joueur = somme de ses `counted_lp` sur ces parties. Les duos sont classés par
+**points** (`TeamStats.race_points`, `race_stages_won`, `race_lp`, `position` = place au
+général). Les pages existantes (Classement, Duos, fiche joueur, Rangs, Palmarès) continuent de
+marcher sur ces données. Le palmarès en format `race` : podium par points, plus `stages`
+(vainqueur de chaque étape) et `monuments` (conquérant ou invaincu) dans le payload.
+
+## 8. Discord (format `race`)
+
+- **Départ d'étape** (à `starts_at`, une fois, rattrapage jusqu'à 3 h après) : ville, horaire,
+  mission (révélée/tirée à ce moment), monument et sa quête, rappel du barème. Rôle mentionné.
+- **Monument conquis** (dès que détecté, une fois) : duo, ville, détail de la partie
+  (champion, score), +10.
+- **Arrivée d'étape** (à `ends_at + 30 min`, une fois) : podium de l'étape avec points, missions
+  réussies, monument (conquérant ou invaincu), classement général, prochaine ville.
+- L'annonce v1 « c'est parti » n'est pas envoyée en format `race` (le départ de l'étape 1 la
+  remplace). Cartes de résultat par partie : inchangées.
+
+## 9. La roue des duos (`app/services/wheel.py`, page `/roue`)
+
+- **Choix** : l'organisateur saisit pour chaque joueur actif **1 ban** et **1 préférence**
+  (table `DraftChoice` : `player_id` unique, `ban_player_id`, `pref_player_id`). Ban ≠ soi ;
+  préférence ≠ soi et ≠ ban.
+- **Règles** : un ban (dans un sens ou l'autre) interdit le duo. Si `duo_rank_check`
+  (défaut vrai), deux joueurs dont les tiers Solo/Duo actuels sont à plus de
+  `Settings.duo_max_tier_gap` (défaut 1) tiers d'écart ne peuvent pas être ensemble (Master,
+  Grand Maître et Challenger comptent comme un tier au-dessus de Diamant ; un joueur sans rang
+  est compatible avec tout le monde). Poids de base 1 ; préférence d'un seul côté × 1,3 ;
+  réciproque × 1,6 (« petit bonus »).
+- **Jamais de blocage** : avant le tirage, il doit exister au moins une répartition complète
+  valide (sinon erreur claire : quels joueurs n'ont plus de partenaire possible). À chaque tour,
+  la roue ne montre que les partenaires qui laissent une répartition complète possible pour les
+  joueurs restants (couplage parfait, recherche exacte avec mémo sur bitmask).
+- **Déroulé** (état `WheelState` en base, une seule ligne) : `start` (fige joueurs, choix,
+  ordre de passage aléatoire), `spin` (le prochain joueur non apparié tourne : options
+  pondérées, tirage côté serveur, paire enregistrée), `finish` (crée les duos comme
+  `perform_draw`, statut `drawn`, Discord), `cancel`. Chaque spin publie `wheel_spin`
+  `{index, chooser, options: [{player_id, display_name, icon_url, share}], partner_id, pairs}`
+  ; la page `/roue` (publique) anime la roue (parts proportionnelles à `share`) et atterrit sur
+  le partenaire ; les spectateurs voient la même chose (événements).
+- **Révélation** (après `finish`, sur `/roue` et sur Discord) : préférences seulement (les bans
+  ne sont jamais montrés) : 💞 réciproque et réunis, 💘 exaucée, 💔 râteau (avec qui il a
+  finalement atterri), 🙃 triangle (A choisit B qui choisit C).
+- API : `GET /api/wheel` (public, sans bans ni préférences avant la fin), `GET
+  /api/admin/draft`, `PUT /api/admin/draft/{player_id} {ban_player_id, pref_player_id}`,
+  `POST /api/admin/wheel/start|spin|finish|cancel`. `POST /api/admin/draw` (tirage instantané)
+  applique les mêmes règles sans animation.
+- La réinitialisation efface `DraftChoice` et `WheelState`.
+
+## 10. Pages
+
+- **Classement** (`/dashboard`) en format `race` : en haut la course — carte de la route
+  (villes, tracé fait/à venir, étape en cours qui pulse, vainqueur sous chaque ville), carte de
+  l'étape en cours ou à venir (compte à rebours, mission, monument + progression des duos,
+  classement d'étape en direct avec points), classement général par points (une colonne par
+  ville) ; puis les cartes de duos et la table des joueurs existantes.
+- **Accueil** (`/`) : bandeau de la course (étape en cours/à venir, lien vers les règles).
+- **Règles** (`/regles`) : page de présentation (règle en une phrase, déroulé d'une étape,
+  barème, monuments, ce qui compte), alimentée par `/api/race` (villes, dates, quêtes, points).
+- **Roue** (`/roue`) : la roue animée, les duos formés, la révélation ; panneau organisateur
+  (saisie des bans/préférences, Démarrer/Tourner/Valider/Annuler) visible avec le mot de passe
+  Admin.
+- **Admin** : section « Course » (format, barème, points mission/monument, parties par duo et
+  par étape, contrôle des rangs, génération et édition des étapes) ; lien vers `/roue`.
+- **Palmarès** : en format `race`, podium par points, vainqueurs d'étape et monuments conquis.
+- Barre de navigation : « Règles » et « Roue » ajoutés.
