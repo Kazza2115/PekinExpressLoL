@@ -272,3 +272,39 @@ def game_end_of(row: Match | MatchParticipant) -> datetime:
     if end.tzinfo is None:  # SQLite renvoie des datetimes naïfs (UTC)
         end = end.replace(tzinfo=timezone.utc)
     return end.astimezone(timezone.utc)
+
+
+class DraftChoice(SQLModel, table=True):
+    """Choix d'un joueur pour la roue des duos, saisis par l'organisateur : 1 ban, 1 préférence.
+
+    Pas de clé étrangère : un choix qui vise un joueur supprimé ou inactif est simplement ignoré
+    (`services.wheel`). Les bans ne sont jamais montrés hors de l'organisateur.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    player_id: int = Field(unique=True, index=True)
+    ban_player_id: int | None = None  # duo interdit (dans un sens ou dans l'autre)
+    pref_player_id: int | None = None  # petit bonus de poids sur la roue
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class WheelState(SQLModel, table=True):
+    """État de la roue des duos (une seule ligne) : `idle` → `spinning` → `done`.
+
+    Au lancement, joueurs (dans l'ordre de passage), choix et tiers sont figés en JSON : les tours
+    suivants ne dépendent plus de la base, la roue ne peut donc jamais se bloquer.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    status: str = "idle"  # idle | spinning | done
+    player_order: str = "[]"  # JSON : ids des joueurs figés, dans l'ordre de passage
+    choices: str = "{}"  # JSON : {player_id: {"ban": id|null, "pref": id|null}}
+    tiers: str = "{}"  # JSON : {player_id: tier|null} (dernier relevé Solo/Duo au lancement)
+    rank_check: bool = True
+    max_tier_gap: int = 1
+    spins: str = "[]"  # JSON : [{index, chooser_id, options: [[player_id, share]], partner_id, at}]
+    teams: str | None = None  # JSON des duos créés à la validation (`DrawResult.teams`)
+    reveal: str | None = None  # JSON de la révélation des préférences (après validation)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    updated_at: datetime = Field(default_factory=utcnow)

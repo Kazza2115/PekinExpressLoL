@@ -26,7 +26,7 @@ LEAVE_GRACE_S = 4.0
 # Garde-fous contre le remplissage : nombre de navigateurs suivis, d'onglets par navigateur
 MAX_CLIENTS = 200
 MAX_TABS_PER_CLIENT = 8
-PAGES = frozenset({"home", "duos", "dashboard", "rankings", "player", "admin"})
+PAGES = frozenset({"home", "duos", "dashboard", "rankings", "player", "admin", "palmares", "roue", "regles"})
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 

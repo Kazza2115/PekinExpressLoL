@@ -1134,7 +1134,8 @@
   /* ------------------------------------------------------------------ */
   const PAGE_LABELS = {
     home: 'sur l’accueil', duos: 'sur la page Duos', dashboard: 'sur le classement', rankings: 'sur les rangs',
-    player: 'sur une fiche joueur', admin: 'dans l’admin', other: 'sur le site',
+    player: 'sur une fiche joueur', admin: 'dans l’admin', palmares: 'sur le palmarès', roue: 'devant la roue',
+    regles: 'sur les règles', other: 'sur le site',
   };
   const onlinePill = $('#nav-online');
   let presenceSig = '';

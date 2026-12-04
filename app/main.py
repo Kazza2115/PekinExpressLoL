@@ -120,11 +120,13 @@ def create_app() -> FastAPI:
     from app.api.routes_pages import router as pages_router
     from app.api.routes_race import admin_router as race_admin_router
     from app.api.routes_race import router as race_router
+    from app.api.routes_wheel import router as wheel_router
 
     app.include_router(api_router)
     app.include_router(admin_router)
     app.include_router(race_router)
     app.include_router(race_admin_router)
+    app.include_router(wheel_router)  # roue des duos : avant les pages (route « attrape-tout »)
     app.include_router(pages_router)
     return app
 

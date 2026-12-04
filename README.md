@@ -174,6 +174,7 @@ Copie `.env.example` en `.env` à la racine du projet et complète-le. Chaque va
 | `CLOUDFLARE_TUNNEL_TOKEN` | Mode `cloudflare` : jeton du tunnel nommé (secret, reste dans `.env`). |
 | `GITHUB_TOKEN` | Lien fixe GitHub Pages : jeton GitHub (Contents en écriture sur ce dépôt). Le site y publie son adresse du moment. Vide = désactivé. |
 | `MAX_PLAYERS` | Nombre maximal de joueurs inscrits (défaut 8). Au-delà, l'inscription est refusée. |
+| `DUO_MAX_TIER_GAP` | Roue des duos : écart maximal de tiers Solo/Duo entre deux coéquipiers (défaut 1 ; Master, Grand Maître et Challenger comptent pour un seul tier ; sans rang = compatible avec tous). |
 | `TIMEZONE` | Fuseau pour découper les journées (défaut `Europe/Paris`). |
 | `DISCORD_WEBHOOK_URL` | URL d'un webhook Discord pour recevoir les annonces. Vide = désactivé. |
 | `DISCORD_ROLE_ID` | Identifiant du rôle à mentionner dans chaque message (ex. @PekinExpress). Vide = pas de mention. |
@@ -246,6 +247,26 @@ L'onglet **Duos** montre ensuite, pour chaque duo, toutes ses statistiques : LP 
 victoires / défaites, winrate, parties (et objectif du jour), KDA moyen, parties jouées
 ensemble, et un **face-à-face des deux joueurs** stat par stat (LP nets, V–D, winrate, KDA,
 CS/min, vision, dégâts, séries, champion favori) avec le **MVP du duo** (le plus de LP nets).
+
+#### La roue des duos (`/roue`)
+
+Le jour des choix, la page **Roue** tire les duos en direct, sous les yeux de tout le monde :
+
+- **Les choix** (panneau « Organisateur », même mot de passe que l'Admin) : pour chaque joueur,
+  **1 ban** (ces deux-là ne seront jamais ensemble, dans un sens comme dans l'autre) et
+  **1 préférence**. Le contrôle des rangs interdit aussi deux joueurs à plus de
+  `DUO_MAX_TIER_GAP` tiers Solo/Duo d'écart (pour pouvoir jouer en duo classé).
+- **La roue** : « Lancer la roue » tire l'ordre de passage ; à chaque « Tourner », le joueur
+  suivant fait tourner sa roue. Une préférence agrandit un peu la part (× 1,3, × 1,6 si elle est
+  réciproque) : c'est un bonus, pas une garantie. La roue ne propose que des partenaires qui
+  laissent tout le monde avec un duo possible : elle ne se bloque jamais. Si les bans rendent
+  la répartition impossible, le site dit quels joueurs restent sans partenaire.
+- **« Valider les duos »** crée les duos (comme « Former les duos au hasard »), les annonce sur
+  Discord, puis **révèle qui voulait qui** (💞 réciproque et réunis, 💘 vœu exaucé, 🙃 triangle,
+  💔 râteau) sur la page et sur Discord. Les bans, eux, restent secrets.
+
+Le tirage instantané de l'Admin applique les mêmes règles (bans, rangs, préférences) dès que des
+choix sont saisis (et toujours en format course).
 
 Puis, dans Admin, **« Démarrer le challenge »** : à partir de cet instant, les parties
 comptent. Le site prend immédiatement la « photo » de rang de référence de chaque joueur.

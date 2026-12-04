@@ -2,7 +2,8 @@
 
 `draw_pairs` est pur (mélange uniforme) ; `perform_draw` applique le tirage en base :
 suppression des anciens duos, création des nouveaux (palette dans l'ordre), affectation
-des joueurs, statut → `drawn`, puis événement `draw_done`.
+des joueurs, statut → `drawn`, puis événement `draw_done` (`apply_pairs`, partagé avec la
+roue des duos de `services.wheel`, dont les règles s'appliquent en format `race`).
 """
 
 from __future__ import annotations
@@ -61,11 +62,10 @@ class DrawResult:
         return {"order": list(self.order), "teams": [dict(t) for t in self.teams]}
 
 
-def perform_draw(session: Session, *, rng: random.Random | None = None) -> DrawResult:
-    """Tire les duos et les enregistre.
+def drawable_players(session: Session) -> tuple[Challenge, list[Player], list[Player]]:
+    """Challenge, tous les joueurs et joueurs actifs, après les pré‑conditions d'un tirage.
 
-    Pré‑conditions (ValueError, message FR sinon) : un challenge en `registration` ou
-    `drawn`, tous les joueurs actifs liés à un compte Riot, nombre pair ≥ 2.
+    ValueError (message FR) : pas de challenge, challenge démarré, compte non lié, nombre impair.
     """
     challenge = session.exec(select(Challenge)).first()
     if challenge is None:
@@ -80,9 +80,35 @@ def perform_draw(session: Session, *, rng: random.Random | None = None) -> DrawR
         raise ValueError("Comptes non liés : " + ", ".join(p.display_name for p in unlinked))
     if len(active_players) < 2 or len(active_players) % 2 != 0:
         raise ValueError(EVEN_COUNT_MESSAGE)
+    return challenge, all_players, active_players
 
-    players_by_id = {int(p.id): p for p in active_players if p.id is not None}
-    pairs = draw_pairs(list(players_by_id), rng)
+
+def perform_draw(session: Session, *, rng: random.Random | None = None) -> DrawResult:
+    """Tire les duos et les enregistre.
+
+    Pré‑conditions (ValueError, message FR sinon) : un challenge en `registration` ou
+    `drawn`, tous les joueurs actifs liés à un compte Riot, nombre pair ≥ 2, pas de roue en
+    cours. En format `race` (ou dès que des bans / préférences sont saisis), le tirage suit les
+    règles de la roue (`services.wheel`) : bans, écart de rang, poids des préférences.
+    """
+    from app.services import wheel  # import tardif : `wheel` s'appuie sur ce module
+
+    challenge, all_players, active_players = drawable_players(session)
+    wheel.ensure_no_wheel_running(session)
+    player_ids = [int(p.id) for p in active_players if p.id is not None]
+    if wheel.rules_apply(session, challenge):
+        pairs = wheel.instant_pairs(session, challenge, player_ids, rng=rng)
+    else:
+        pairs = draw_pairs(player_ids, rng)
+    wheel.forget_finished_wheel(session)  # l'ancienne révélation ne correspond plus aux duos
+    return apply_pairs(session, challenge, all_players, pairs)
+
+
+def apply_pairs(
+    session: Session, challenge: Challenge, all_players: list[Player], pairs: list[tuple[int, int]]
+) -> DrawResult:
+    """Remplace les duos par `pairs` (palette dans l'ordre), statut → `drawn`, commit, `draw_done`."""
+    players_by_id = {int(p.id): p for p in all_players if p.id is not None}
 
     # Anciens duos : on détache d'abord les joueurs (clé étrangère) puis on supprime
     for player in all_players:

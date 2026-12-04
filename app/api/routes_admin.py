@@ -39,7 +39,7 @@ from app.db.session import as_utc, get_session
 from app.services.bootstrap import apply_default_schedule, parse_fr_datetime
 from app.events import bus
 from app.riot import get_api, reset_api
-from app.services import double_lp, gifs, notifications, palmares
+from app.services import double_lp, gifs, notifications, palmares, wheel
 from app.services.announce import announce_palmares_now, announce_start_if_due, announce_start_now, announce_status
 from app.services.draw import perform_draw, team_identity
 from app.state import state
@@ -451,6 +451,7 @@ async def reset_challenge(
     challenge.start_announce_dropped = False
     challenge.palmares_announced_at = None
     reset_race(session, challenge, fmt)  # format choisi ; « race » : les étapes par défaut
+    wheel.reset_wheel(session)  # bans, préférences et roue de l'édition précédente
     session.add(challenge)
     session.commit()
     session.refresh(challenge)
@@ -821,6 +822,7 @@ def _delete_player_rows(session: Session, player: Player) -> None:
     # Parties qui ne concernent plus aucun joueur du challenge
     session.execute(delete(Match).where(~col(Match.match_id).in_(select(MatchParticipant.match_id))))
     _drop_live_game(player)
+    wheel.forget_player(session, player.id)  # ses bans / préférences, et ceux qui le visaient
     session.delete(player)
 
 
