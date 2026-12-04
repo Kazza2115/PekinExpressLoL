@@ -1130,3 +1130,12 @@ def test_recent_events_after_restart_reports_lower_last_id(client: TestClient) -
         assert [e["type"] for e in data["events"]] == ["live_start"] and data["last_id"] == 4
     finally:
         bus._counter = max(previous_counter, bus._counter)  # noqa: SLF001
+
+
+def test_demo_fill_race_format_brings_six_duos(client: TestClient, admin_headers: dict) -> None:
+    assert client.patch("/api/admin/race", json={"format": "race"}, headers=admin_headers).status_code == 200
+    players = client.post("/api/demo/fill").json()["players"]
+    assert len(players) == 12 and all(p["is_linked"] for p in players)
+    # Places réduites à 10 : la démo s'arrête là
+    client.patch("/api/admin/challenge", json={"max_players": 10}, headers=admin_headers)
+    assert len(client.post("/api/demo/fill").json()["players"]) == 12  # déjà inscrits : rien de plus

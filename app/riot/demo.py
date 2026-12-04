@@ -194,6 +194,10 @@ class DemoRiotClient:
         ("Chloé", "Chlorophylle#GG1"),
         ("Nico", "NicoTineFree#EUW"),
         ("Manon", "ManonDesSources#TOP"),
+        ("Yanis", "YanisLeJungler#JGL"),
+        ("Inès", "InesTimable#SUP"),
+        ("Lucas", "LucasDeFigure#ADC"),
+        ("Jade", "JadeOrNotJade#MID"),
     ]
 
     def __init__(

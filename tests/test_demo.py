@@ -258,10 +258,10 @@ async def test_no_game_starts_when_start_chance_is_zero():
 
 
 def test_seed_names_are_valid_riot_ids():
-    assert len(DemoRiotClient.seed_names) == 8
+    assert len(DemoRiotClient.seed_names) == 12  # 6 duos en course par étapes
     riot_ids = [riot_id for _, riot_id in DemoRiotClient.seed_names]
-    assert len(set(riot_ids)) == 8
-    assert len({name.lower() for name, _ in DemoRiotClient.seed_names}) == 8
+    assert len(set(riot_ids)) == 12
+    assert len({name.lower() for name, _ in DemoRiotClient.seed_names}) == 12
     for display_name, riot_id in DemoRiotClient.seed_names:
         assert 2 <= len(display_name) <= 20
         parse_riot_id(riot_id)

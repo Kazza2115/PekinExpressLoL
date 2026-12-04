@@ -94,7 +94,8 @@ PING_INTERVAL_S = 20
 FEED_DEFAULT_LIMIT = 30
 FEED_MAX_LIMIT = 100
 PLAYER_MATCHES_LIMIT = 50
-MAX_DEMO_PLAYERS = 8
+MAX_DEMO_PLAYERS = 8  # format classique : 4 duos
+MAX_DEMO_PLAYERS_RACE = 12  # course par étapes : 6 duos (plafonné aussi par les places)
 DEFAULT_SERIES_COLOR = "#9ca3af"
 # Inscriptions ouvertes jusqu'à la fin du challenge (un joueur peut arriver en cours de route)
 REGISTRATION_OPEN_STATUSES = (ChallengeStatus.REGISTRATION, ChallengeStatus.DRAWN, ChallengeStatus.RUNNING)
@@ -955,7 +956,8 @@ async def demo_fill(
     session: Session = Depends(get_session),
     challenge: Challenge = Depends(get_challenge),
 ) -> dict[str, Any]:
-    """Mode démo : inscrit les joueurs de `seed_names` manquants jusqu'à 8 joueurs actifs."""
+    """Mode démo : inscrit les joueurs de `seed_names` manquants jusqu'à 8 joueurs actifs (12 en
+    course par étapes), dans la limite des places du challenge."""
     if not get_settings().demo_mode:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mode démo désactivé.")
     _ensure_registration_open(challenge)
@@ -967,8 +969,10 @@ async def demo_fill(
     taken_names = {p.display_name.strip().casefold() for p in players}
     taken_riot_ids = {p.riot_id.casefold() for p in players if p.riot_id}
     active_count = sum(1 for p in players if p.active)
+    wanted = MAX_DEMO_PLAYERS_RACE if (challenge.format or "classic") == "race" else MAX_DEMO_PLAYERS
+    limit = min(wanted, max_players_of(challenge))
     for display_name, riot_id in seeds:
-        if active_count >= MAX_DEMO_PLAYERS:
+        if active_count >= limit:
             break
         if display_name.casefold() in taken_names or (riot_id and riot_id.casefold() in taken_riot_ids):
             continue
