@@ -102,7 +102,7 @@
     els.gate.hidden = true;
     els.panel.hidden = false;
     els.headActions.hidden = false;
-    await load();
+    await Promise.all([load(), loadRace(), loadWheel()]);
   }
 
   function lock() {
@@ -143,6 +143,8 @@
       return;
     }
     renderChallenge();
+    renderFormatUi();
+    renderWheelInfo();
     renderTeams();
     renderPlayers();
     renderSystem(state.last_poll);
@@ -201,7 +203,8 @@
 
   function renderChallenge() {
     const c = state.challenge || {};
-    els.status.innerHTML = App.statusChip(c.status, c.start_at);
+    els.status.innerHTML = App.statusChip(c.status, c.start_at)
+      + ((c.format || 'classic') === 'race' ? ' <span class="chip chip-lg ar-format-chip" title="Format du challenge">🗺️ Course par étapes</span>' : '');
     els.btnStart.disabled = !(c.status === 'drawn' || c.status === 'registration');
     els.btnStart.title = c.status === 'registration' ? 'Tous les joueurs actifs et liés doivent être dans un duo complet' : '';
     els.btnFinish.disabled = c.status !== 'running';
@@ -291,7 +294,14 @@
     const startTxt = future ? `Les parties compteront à partir du ${longDate(startAt)}` : `Les parties comptent depuis le ${longDate(startAt)}`;
     const hours = endAt ? Math.round((Date.parse(endAt) - Date.parse(startAt)) / 3600000) : null;
     const endTxt = endAt ? ` ${endPhrase(endAt)} (fin automatique, durée ${hours} h)` : ' jusqu\'au clic sur « Terminer »';
-    const warn = endAt && hours !== null && hours < 24 ? ' ⚠️ Moins de 24 h : vérifie la date de fin.' : '';
+    const race = (c.format || 'classic') === 'race';
+    const planned = ((raceConfig && raceConfig.stages) || []).filter((s) => s.starts_at && s.ends_at).length;
+    let warn = endAt && hours !== null && hours < 24 && !race ? ' ⚠️ Moins de 24 h : vérifie la date de fin.' : '';
+    if (race) {
+      warn = planned
+        ? ` Course par étapes : ${planned} étape${planned > 1 ? 's' : ''} planifiée${planned > 1 ? 's' : ''}, seules les parties jouées en duo pendant les étapes comptent.`
+        : ' ⚠️ Aucune étape planifiée : planifie les étapes (section Course), sinon aucune partie ne comptera.';
+    }
     const res = await App.confirm({
       title: 'Démarrer le challenge ?',
       message: `${startTxt}${endTxt}.${warn} Les inscriptions et la composition des duos seront figées. Les joueurs seront prévenus.`,
@@ -336,24 +346,760 @@
     }
   });
 
+  /* Format de la nouvelle édition : course par étapes (par défaut) ou classique. Les boutons radio
+     n'ont pas le nom « format » : App.confirm lit la valeur de chaque champ nommé (même non coché),
+     le choix est donc recopié dans un champ caché. */
+  const RESET_FORMAT_HTML = `<fieldset class="ar-reset-formats mt-sm">
+      <legend class="label">Format de la nouvelle édition</legend>
+      <label class="ar-reset-format"><input type="radio" name="reset_format_choice" value="race" checked><span><span class="ar-reset-title"><strong>Course par étapes</strong><span class="chip chip-gold">par défaut</span></span><span class="help">Un soir = une étape : points, mission du soir et monument de chaque ville, parties en duo seulement. 5 étapes par défaut (Genève → Amsterdam), à planifier dans la section Course.</span></span></label>
+      <label class="ar-reset-format"><input type="radio" name="reset_format_choice" value="classic"><span><strong>Classique</strong><span class="help">Le duo qui gagne le plus de LP nets sur toute la durée du challenge, quota par jour et par joueur (comme l'édition 1).</span></span></label>
+      <input type="hidden" name="format" value="race">
+    </fieldset>
+    <label class="check mt-sm"><input type="checkbox" name="keep_players" checked> Garder les joueurs inscrits</label>`;
+
   els.btnReset.addEventListener('click', async () => {
-    const res = await App.confirm({
+    const finished = state && state.challenge && state.challenge.status === 'finished';
+    const pending = App.confirm({
       title: 'Réinitialiser le challenge ?',
-      message: 'Supprime les duos, les snapshots de rang et les parties enregistrées. Le challenge revient aux inscriptions.',
-      extraHtml: '<label class="check mt-sm"><input type="checkbox" name="keep_players" checked> Garder les joueurs inscrits</label>',
+      message: `Supprime les duos, les snapshots de rang et les parties enregistrées. Le challenge revient aux inscriptions.${finished ? ' Le palmarès de l\'édition terminée est archivé (page Palmarès).' : ''}`,
+      extraHtml: RESET_FORMAT_HTML,
       confirmText: 'Réinitialiser',
       danger: true,
     });
+    $$('#modal-root input[name="reset_format_choice"]').forEach((radio) => radio.addEventListener('change', () => {
+      const hidden = $('#modal-root input[name="format"]');
+      if (hidden && radio.checked) hidden.value = radio.value;
+    }));
+    const res = await pending;
     if (!res.ok) return;
+    const format = res.form.format === 'classic' ? 'classic' : 'race';
     App.setLoading(els.btnReset, true);
     try {
-      const r = await admin(() => api('/api/admin/challenge/reset', { method: 'POST', admin: true, body: { keep_players: !!res.form.keep_players } }));
-      if (r !== undefined) toast('Challenge réinitialisé.', { type: 'success' });
+      const r = await admin(() => api('/api/admin/challenge/reset', { method: 'POST', admin: true, body: { keep_players: !!res.form.keep_players, format } }));
+      if (r !== undefined) {
+        const archived = r.edition_archived ? ` Palmarès de l'édition ${r.edition_archived} archivé.` : '';
+        toast(`Challenge réinitialisé : nouvelle édition en ${format === 'race' ? 'course par étapes' : 'format classique'}.${archived}`, { type: 'success', timeout: 7000 });
+      }
     } catch (err) {
       toast(err.message, { type: 'error' });
     } finally {
       App.setLoading(els.btnReset, false);
-      await load();
+      arDirty.clear();
+      genDirty.clear();
+      stageDirty.clear();
+      await Promise.all([load(), loadRace(), loadWheel()]);
+    }
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* Course par étapes (format « race ») : format, barème, étapes         */
+  /* ------------------------------------------------------------------ */
+  const ar = {
+    formats: $('#ar-formats'),
+    classicNote: $('#ar-classic-note'),
+    race: $('#ar-race'),
+    settings: $('#ar-settings'),
+    scale: $('#ar-scale'),
+    save: $('#ar-save'),
+    settingsState: $('#ar-settings-state'),
+    rankHelp: $('#ar-rank-help'),
+    gen: $('#ar-generate'),
+    genSubmit: $('#ar-gen-submit'),
+    stages: $('#ar-stages'),
+    stagesSummary: $('#ar-stages-summary'),
+    cities: $('#ar-cities'),
+    landmarks: $('#ar-landmarks'),
+    add: $('#ar-add'),
+    wheelStatus: $('#ar-wheel-status'),
+    wheelClassic: $('#ar-wheel-classic'),
+    wheelLink: $('#ar-wheel-link'),
+  };
+  let raceConfig = null; // GET /api/admin/race
+  let raceRules = {}; // règle effective du monument de chaque étape (GET /api/race), par numéro
+  let wheelInfo = null; // GET /api/wheel (écart de rang, avancement)
+  const MAX_PLACES = 20;
+  const MAX_STAGES = 20;
+
+  /* Format en vigueur : réglages de la course si chargés, sinon le challenge. */
+  function currentFormat() {
+    if (raceConfig && raceConfig.format) return raceConfig.format;
+    return (state && state.challenge && state.challenge.format) || 'classic';
+  }
+  const isRaceFormat = () => currentFormat() === 'race';
+
+  const STAGE_STATUS = {
+    unplanned: ['Non planifiée', 'chip'],
+    upcoming: ['À venir', 'chip chip-blue'],
+    live: ['En cours', 'chip chip-green'],
+    provisional: ['Provisoire', 'chip chip-gold'],
+    final: ['Terminée', 'chip'],
+  };
+  const placeLabel = (i) => (i === 0 ? '1er' : `${i + 1}e`);
+  const plural = (n, one, many) => `${n} ${Math.abs(n) >= 2 ? (many || `${one}s`) : one}`;
+
+  /* Libellés des paramètres de chaque quête (nom technique → français). */
+  const PARAM_LABELS = {
+    jet: { streak: 'Victoires d’affilée', kda: 'KDA minimum à chaque fois' },
+    miracle: { ka: 'Kills + assists sans mourir' },
+    piliers: { assists: 'Assists (sinon quadra / penta)' },
+    spheres: { ka: 'Kills + assists chacun', deaths: 'Morts au plus, à deux' },
+    chefs: { count: 'Victoires (champions différents)', kda: 'KDA minimum' },
+  };
+  const DECIMAL_PARAMS = new Set(['kda']);
+  const paramLabel = (key, name) => (PARAM_LABELS[key] && PARAM_LABELS[key][name]) || name;
+  const fmtNum = (v) => String(v).replace('.', ',');
+
+  function monumentOf(key) {
+    return ((raceConfig && raceConfig.monuments) || []).find((m) => m.key === key) || null;
+  }
+  function missionOf(key) {
+    return ((raceConfig && raceConfig.missions) || []).find((m) => m.key === key) || null;
+  }
+  function stageById(id) {
+    return ((raceConfig && raceConfig.stages) || []).find((s) => String(s.id) === String(id)) || null;
+  }
+
+  /* « jj/mm/aaaa » d'une date ISO, à l'heure de Paris. */
+  function parisDate(iso) {
+    const ms = iso ? Date.parse(iso) : NaN;
+    if (isNaN(ms)) return '';
+    const p = parisParts(ms);
+    return `${pad2(p.d)}/${pad2(p.m)}/${p.y}`;
+  }
+  function parisHour(iso) {
+    const ms = iso ? Date.parse(iso) : NaN;
+    if (isNaN(ms)) return '';
+    const p = parisParts(ms);
+    return `${pad2(p.h)}:${pad2(p.mi)}`;
+  }
+  const shortDate = (iso) => new Date(iso).toLocaleString('fr-FR', { timeZone: PARIS, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  /* Réglages modifiés et pas encore enregistrés : un rechargement en direct ne les efface pas. */
+  const arDirty = new Set();
+  const genDirty = new Set();
+  const stageDirty = new Set(); // id des étapes modifiées
+
+  /* ---------- Format ---------- */
+  function renderFormatUi() {
+    const race = isRaceFormat();
+    $$('[data-format]', ar.formats).forEach((btn) => {
+      const on = btn.dataset.format === currentFormat();
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.classList.toggle('is-active', on);
+    });
+    ar.race.hidden = !race;
+    ar.classicNote.hidden = race;
+    ar.wheelClassic.hidden = race;
+    ar.wheelLink.classList.toggle('btn-primary', race);
+    // Challenge : en course, la fenêtre suit les étapes et le quota se règle dans « Course »
+    const f = els.chForm;
+    const gpd = $('#ch-gpd-field');
+    if (gpd) gpd.hidden = race;
+    const note = $('#ch-race-dates');
+    if (note) note.hidden = !race;
+    [f.start_at, f.end_at].forEach((input) => {
+      if (!input) return;
+      input.disabled = race;
+      input.title = race ? 'En course par étapes, le début et la fin suivent les étapes (section Course).' : '';
+    });
+    const jokerHelp = $('#ch-joker-extra-help');
+    if (jokerHelp) {
+      jokerHelp.textContent = race
+        ? 'Ce soir-là, pour le duo (ex. 3 → 13 parties comptées au lieu de 10 sur l’étape), seulement pour les parties terminées après l’activation.'
+        : 'Ce jour-là, pour les deux joueurs (ex. 3 → 13 parties au lieu de 10), seulement pour les parties terminées après l\'activation.';
+    }
+    // L'annonce « c'est parti » n'existe pas en course : le départ de chaque étape la remplace
+    if (els.btnAnnounce) els.btnAnnounce.hidden = race;
+  }
+
+  ar.formats.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-format]');
+    if (!btn || btn.dataset.format === currentFormat()) return;
+    const target = btn.dataset.format;
+    const status = (state && state.challenge && state.challenge.status) || 'registration';
+    const started = status === 'running' || status === 'finished';
+    const warn = started ? ' ⚠️ Le challenge a déjà commencé : le classement change de règles immédiatement.' : '';
+    const res = await App.confirm({
+      title: target === 'race' ? 'Passer en course par étapes ?' : 'Revenir au format classique ?',
+      message: target === 'race'
+        ? `Le classement se fera aux points, étape par étape, et seules les parties jouées en duo compteront. S'il n'y a pas encore d'étapes, les 5 étapes par défaut (Genève → Amsterdam) sont créées : il restera à les planifier.${warn}`
+        : `Le classement revient aux LP nets de chaque duo sur toute la durée du challenge, avec un quota de parties par jour et par joueur. Les étapes sont gardées mais ne servent plus.${warn}`,
+      confirmText: target === 'race' ? '🗺️ Course par étapes' : 'Format classique',
+      danger: started,
+    });
+    if (!res.ok) return;
+    btn.disabled = true;
+    try {
+      const r = await admin(() => api('/api/admin/race', { method: 'PATCH', admin: true, body: { format: target } }));
+      if (r !== undefined) {
+        applyRaceConfig(r);
+        toast(target === 'race' ? 'Format : course par étapes.' : 'Format : classique.', { type: 'success' });
+        await load();
+      }
+    } catch (err) {
+      toast(err.message, { type: 'error' });
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /* ---------- Chargement ---------- */
+  async function loadRace() {
+    let cfg;
+    try {
+      cfg = await admin(() => api('/api/admin/race', { admin: true }));
+    } catch (err) {
+      ar.stages.innerHTML = `<div class="muted">${esc(err.message)}</div>`;
+      return;
+    }
+    if (cfg === undefined) return;
+    applyRaceConfig(cfg);
+    loadRaceRules();
+  }
+
+  /* Règle de chaque monument avec ses paramètres effectifs (page publique de la course). */
+  async function loadRaceRules() {
+    if (!isRaceFormat()) return;
+    try {
+      const r = await api('/api/race');
+      raceRules = {};
+      ((r && r.stages) || []).forEach((s) => { if (s.monument && s.monument.rule) raceRules[s.number] = s.monument.rule; });
+      $$('form.ar-stage', ar.stages).forEach(updateStageHints);
+    } catch (e) { /* règles par défaut affichées */ }
+  }
+
+  async function loadWheel() {
+    try {
+      wheelInfo = await api('/api/wheel');
+    } catch (e) {
+      wheelInfo = null;
+    }
+    renderWheelInfo();
+    renderRankHelp();
+  }
+
+  function applyRaceConfig(cfg) {
+    raceConfig = cfg;
+    if (cfg && cfg.challenge && state && state.challenge) state.challenge = { ...state.challenge, ...cfg.challenge };
+    renderFormatUi();
+    renderRaceSettings();
+    renderGenerate();
+    renderStages();
+  }
+
+  /* ---------- Roue des duos ---------- */
+  function renderWheelInfo() {
+    const w = wheelInfo;
+    if (!w) { ar.wheelStatus.textContent = ''; return; }
+    const total = w.total_pairs || 0;
+    const formed = (w.pairs || []).length;
+    const status = (state && state.challenge && state.challenge.status) || w.challenge_status || 'registration';
+    let text;
+    if (w.status === 'spinning') text = `🔴 En cours : ${formed} / ${plural(total, 'duo')} formé${formed > 1 ? 's' : ''}`;
+    else if (status === 'running' || status === 'finished') text = '🔒 Challenge commencé : duos figés (la roue rouvre après « Réinitialiser »)';
+    else if (w.status === 'done') text = '✅ Duos formés avec la roue';
+    else if (status === 'drawn') text = 'Duos déjà formés · la roue peut les refaire';
+    else text = total ? `Pas encore lancée · ${plural((w.players || []).length, 'joueur prêt', 'joueurs prêts')} → ${plural(total, 'duo')}` : 'Pas encore lancée';
+    ar.wheelStatus.textContent = text;
+  }
+
+  function renderRankHelp() {
+    const gap = wheelInfo && Number.isFinite(wheelInfo.max_tier_gap) ? wheelInfo.max_tier_gap : 1;
+    const tiers = `${gap} tier${gap > 1 ? 's' : ''}`;
+    const on = ar.settings.duo_rank_check.checked;
+    ar.rankHelp.textContent = `${on ? 'Activé' : 'Désactivé : seuls les bans séparent les joueurs. Une fois activé'} : deux joueurs à plus de ${tiers} d'écart en Solo/Duo ne peuvent pas être en duo (Master, Grand Maître et Challenger comptent comme un tier au-dessus de Diamant ; un joueur sans rang va avec tout le monde). La roue en tient compte. Écart maximal : ${tiers} (DUO_MAX_TIER_GAP dans .env).`;
+  }
+
+  /* ---------- Barème, points, contrôle des rangs ---------- */
+  function scaleHtml(values) {
+    const items = values.map((v, i) => `<label class="ar-place${i === 0 ? ' is-first' : ''}"><span class="ar-place-name">${placeLabel(i)}</span><input type="number" min="0" max="1000" step="1" inputmode="numeric" value="${esc(String(v))}" data-place="${i}" aria-label="Points de la ${i === 0 ? '1re' : `${i + 1}e`} place"></label>`).join('');
+    return `${items}<span class="ar-scale-actions"><button type="button" class="btn btn-sm" data-scale="add" ${values.length >= MAX_PLACES ? 'disabled' : ''} title="Ajouter une place">＋</button><button type="button" class="btn btn-sm btn-ghost" data-scale="remove" ${values.length <= 1 ? 'disabled' : ''} title="Retirer la dernière place">－</button></span>`;
+  }
+
+  function scaleValues() {
+    return $$('input[data-place]', ar.scale).map((i) => i.value);
+  }
+
+  function renderRaceSettings() {
+    if (!raceConfig) return;
+    const f = ar.settings;
+    if (!arDirty.has('stage_points')) ar.scale.innerHTML = scaleHtml(raceConfig.stage_points || []);
+    ['mission_points', 'monument_points', 'games_per_day'].forEach((name) => {
+      if (!arDirty.has(name)) f.elements[name].value = raceConfig[name] ?? '';
+    });
+    if (!arDirty.has('duo_rank_check')) f.duo_rank_check.checked = !!raceConfig.duo_rank_check;
+    renderRankHelp();
+    renderSettingsState();
+  }
+
+  function renderSettingsState() {
+    ar.settingsState.textContent = arDirty.size ? 'Modifications non enregistrées' : '';
+  }
+
+  ar.settings.addEventListener('input', (e) => {
+    const name = e.target.dataset.place !== undefined ? 'stage_points' : e.target.name;
+    if (name) arDirty.add(name);
+    renderSettingsState();
+  });
+  ar.settings.addEventListener('change', (e) => {
+    if (e.target.name === 'duo_rank_check') { arDirty.add('duo_rank_check'); renderSettingsState(); renderRankHelp(); }
+  });
+  ar.scale.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-scale]');
+    if (!btn) return;
+    const values = scaleValues();
+    if (btn.dataset.scale === 'add' && values.length < MAX_PLACES) {
+      const last = parseInt(values[values.length - 1], 10);
+      values.push(String(Math.max(0, (isNaN(last) ? 1 : last) - 1)));
+    } else if (btn.dataset.scale === 'remove' && values.length > 1) {
+      values.pop();
+    } else return;
+    ar.scale.innerHTML = scaleHtml(values);
+    arDirty.add('stage_points');
+    renderSettingsState();
+    const inputs = $$('input[data-place]', ar.scale);
+    const focus = btn.dataset.scale === 'add' ? inputs[inputs.length - 1] : $(`[data-scale="${btn.dataset.scale}"]`, ar.scale);
+    if (focus) focus.focus();
+  });
+
+  /* Entier entre min et max ; sinon message (champ sélectionné) et null. */
+  function readInt(input, label, min, max) {
+    const raw = String(input.value || '').trim();
+    const value = Number(raw);
+    if (!raw || !Number.isInteger(value) || value < min || value > max) {
+      toast(`${label} : un nombre entier entre ${min} et ${max}.`, { type: 'error' });
+      input.focus();
+      if (input.select) input.select();
+      return null;
+    }
+    return value;
+  }
+
+  ar.settings.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = ar.settings;
+    const places = [];
+    for (const [i, input] of $$('input[data-place]', ar.scale).entries()) {
+      const v = readInt(input, `Barème, ${placeLabel(i)} place`, 0, 1000);
+      if (v === null) return;
+      places.push(v);
+    }
+    const mission = readInt(f.mission_points, 'Points de la mission', 0, 1000);
+    if (mission === null) return;
+    const monument = readInt(f.monument_points, 'Points du monument', 0, 1000);
+    if (monument === null) return;
+    const games = readInt(f.games_per_day, 'Parties par duo et par étape', 1, 100);
+    if (games === null) return;
+    const body = { stage_points: places, mission_points: mission, monument_points: monument, games_per_day: games, duo_rank_check: f.duo_rank_check.checked };
+    App.setLoading(ar.save, true);
+    try {
+      const r = await admin(() => api('/api/admin/race', { method: 'PATCH', admin: true, body }));
+      if (r !== undefined) {
+        arDirty.clear();
+        applyRaceConfig(r);
+        toast('Points de la course enregistrés.', { type: 'success' });
+        await load();
+      }
+    } catch (err) {
+      toast(err.message, { type: 'error' });
+    } finally {
+      App.setLoading(ar.save, false);
+    }
+  });
+
+  /* ---------- Génération des étapes ---------- */
+  function renderGenerate() {
+    if (!raceConfig) return;
+    const f = ar.gen;
+    const stages = raceConfig.stages || [];
+    const first = stages.find((s) => s.starts_at && s.ends_at);
+    const set = (name, value) => { if (!genDirty.has(name)) f.elements[name].value = value; };
+    set('first_date', first ? parisDate(first.starts_at) : '');
+    set('start', first ? parisHour(first.starts_at) : '18:00');
+    set('end', first ? parisHour(first.ends_at) : '00:00');
+    set('count', stages.length || 5);
+    ar.genSubmit.textContent = stages.some((s) => s.starts_at) ? '📅 Replanifier' : '📅 Planifier';
+  }
+
+  ar.gen.addEventListener('input', (e) => { if (e.target.name) genDirty.add(e.target.name); });
+
+  const HHMM_RE = /^\s*(\d{1,2})\s*[:hH]\s*(\d{2})?\s*$/;
+  function readHour(input, label) {
+    const m = HHMM_RE.exec(input.value || '');
+    const h = m ? parseInt(m[1], 10) : NaN;
+    const mi = m ? parseInt(m[2] || '0', 10) : NaN;
+    if (!m || h > 23 || mi > 59) {
+      toast(`${label} : écris l'heure au format hh:mm (ex. 18:00).`, { type: 'error' });
+      input.focus();
+      return null;
+    }
+    return `${pad2(h)}:${pad2(mi)}`;
+  }
+
+  ar.gen.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = ar.gen;
+    const m = /^\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\s*$/.exec(f.first_date.value || '');
+    const day = m ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])) : null;
+    if (!m || day.getUTCDate() !== +m[1] || day.getUTCMonth() !== +m[2] - 1) {
+      toast('Date de l\'étape 1 : écris-la au format jj/mm/aaaa (ex. 10/12/2026).', { type: 'error' });
+      f.first_date.focus();
+      return;
+    }
+    const start = readHour(f.start, 'Début');
+    if (!start) return;
+    const end = readHour(f.end, 'Fin');
+    if (!end) return;
+    const count = readInt(f.count, 'Nombre d\'étapes', 1, MAX_STAGES);
+    if (count === null) return;
+    const stages = (raceConfig && raceConfig.stages) || [];
+    const firstDate = `${m[3]}-${pad2(+m[2])}-${pad2(+m[1])}`;
+    const nextDay = end <= start ? ' (le lendemain)' : '';
+    const parts = [`Étape 1 le ${pad2(+m[1])}/${pad2(+m[2])}/${m[3]} de ${start} à ${end}${nextDay}, puis un soir par jour : ${plural(count, 'étape')}.`];
+    if (stages.some((s) => s.starts_at)) parts.push('Les dates actuelles des étapes seront remplacées ; villes, monuments et missions sont gardés par numéro.');
+    if (count < stages.length) parts.push(`⚠️ ${count + 1 === stages.length ? `L'étape ${stages.length} sera supprimée` : `Les étapes ${count + 1} à ${stages.length} seront supprimées`}.`);
+    const started = stages.filter((s) => ['live', 'provisional', 'final'].includes(s.status));
+    if (started.length) parts.push(`⚠️ ${plural(started.length, 'étape a', 'étapes ont')} déjà commencé : leurs résultats seront recalculés avec les nouvelles dates.`);
+    const res = await App.confirm({ title: stages.some((s) => s.starts_at) ? 'Replanifier les étapes ?' : 'Planifier les étapes ?', message: parts.join(' '), confirmText: '📅 Planifier', danger: started.length > 0 });
+    if (!res.ok) return;
+    App.setLoading(ar.genSubmit, true);
+    try {
+      const r = await admin(() => api('/api/admin/race/stages/generate', { method: 'POST', admin: true, body: { first_date: firstDate, start, end, count } }));
+      if (r !== undefined) {
+        genDirty.clear();
+        applyRaceConfig(r);
+        const planned = (r.stages || []).filter((s) => s.starts_at && s.ends_at);
+        const last = planned[planned.length - 1];
+        toast(planned.length ? `${plural(planned.length, 'étape planifiée', 'étapes planifiées')} : du ${shortDate(planned[0].starts_at)} au ${shortDate(last.ends_at)}.` : 'Étapes planifiées.', { type: 'success', timeout: 7000 });
+        await load();
+        loadRaceRules();
+      }
+    } catch (err) {
+      toast(err.message, { type: 'error' });
+    } finally {
+      App.setLoading(ar.genSubmit, false);
+    }
+  });
+
+  /* ---------- Tableau des étapes ---------- */
+  function missionOptions(selected) {
+    const list = (raceConfig && raceConfig.missions) || [];
+    return `<option value="" ${selected ? '' : 'selected'}>🎲 Tirage au sort (enveloppe)</option>`
+      + list.map((m) => `<option value="${esc(m.key)}" ${m.key === selected ? 'selected' : ''}>${esc(m.title)}</option>`).join('');
+  }
+
+  function monumentOptions(selected) {
+    const list = (raceConfig && raceConfig.monuments) || [];
+    return `<option value="" ${selected ? '' : 'selected'}>— Pas de monument —</option>`
+      + list.map((m) => `<option value="${esc(m.key)}" ${m.key === selected ? 'selected' : ''}>${esc(m.title)} (${esc(m.landmark)}, ${esc(m.city)})</option>`).join('');
+  }
+
+  /* Champs des paramètres de la quête `key` (valeurs `values`, défauts en indication). */
+  function paramsHtml(key, values) {
+    const monument = monumentOf(key);
+    if (!monument) return '';
+    return Object.keys(monument.params || {}).map((name) => {
+      const def = monument.params[name];
+      const [min, max] = (monument.bounds && monument.bounds[name]) || [0, 1000];
+      const value = values && values[name] !== undefined && values[name] !== null ? values[name] : def;
+      const step = DECIMAL_PARAMS.has(name) ? '0.5' : '1';
+      return `<label class="ar-param"><span class="ar-param-name">${esc(paramLabel(key, name))}</span><input type="number" name="param_${esc(name)}" data-param="${esc(name)}" value="${esc(String(value))}" min="${esc(String(min))}" max="${esc(String(max))}" step="${step}" inputmode="decimal"><span class="ar-param-hint">défaut ${esc(fmtNum(def))} · ${esc(fmtNum(min))} à ${esc(fmtNum(max))}</span><span class="ar-param-error" role="alert"></span></label>`;
+    }).join('');
+  }
+
+  /* Paramètre valide ? Message d'erreur (français) sinon. */
+  function paramError(key, name, raw) {
+    const monument = monumentOf(key);
+    const [min, max] = (monument && monument.bounds && monument.bounds[name]) || [0, 1000];
+    const text = String(raw ?? '').trim().replace(',', '.');
+    const value = Number(text);
+    if (!text || !Number.isFinite(value)) return 'Un nombre, s’il te plaît.';
+    if (!DECIMAL_PARAMS.has(name) && !Number.isInteger(value)) return 'Un nombre entier.';
+    if (value < min || value > max) return `Entre ${fmtNum(min)} et ${fmtNum(max)}.`;
+    return '';
+  }
+
+  function stageStatusChip(status) {
+    const [label, cls] = STAGE_STATUS[status] || STAGE_STATUS.unplanned;
+    return `<span class="${cls} ar-stage-status">${esc(label)}</span>`;
+  }
+
+  function stageMeta(s) {
+    const bits = [];
+    if (!s.known_city) bits.push('📍 Ville inconnue de la carte : placée sur un tracé entre ses voisines.');
+    if (s.start_announced_at) bits.push('📣 Départ annoncé');
+    if (s.monument_announced_at) bits.push('🏛️ Monument annoncé');
+    if (s.end_announced_at) bits.push('🏁 Arrivée annoncée');
+    return bits.map(esc).join(' · ');
+  }
+
+  function stageFormHtml(s) {
+    const started = ['live', 'provisional', 'final'].includes(s.status);
+    return `<form class="ar-stage is-${esc(s.status || 'unplanned')}" data-stage-id="${esc(String(s.id))}" data-number="${esc(String(s.number))}" autocomplete="off" novalidate>
+      <div class="ar-stage-top">
+        <span class="ar-stage-num" title="Étape ${esc(String(s.number))}">${esc(String(s.number))}</span>
+        <div class="field ar-f-city"><label for="ar-city-${s.id}">Ville</label><input id="ar-city-${s.id}" name="city" type="text" list="ar-cities" maxlength="40" value="${esc(s.city || '')}" required></div>
+        <div class="field ar-f-landmark"><label for="ar-landmark-${s.id}">Monument</label><input id="ar-landmark-${s.id}" name="landmark" type="text" list="ar-landmarks" maxlength="60" value="${esc(s.landmark || '')}"></div>
+        <div class="field ar-f-date ar-f-start"><label for="ar-start-${s.id}">Début <span class="muted">(heure de Paris)</span></label><input id="ar-start-${s.id}" name="starts_at" type="text" placeholder="jj/mm/aaaa hh:mm" value="${esc(toLocalInput(s.starts_at))}"></div>
+        <div class="field ar-f-date ar-f-end"><label for="ar-end-${s.id}">Fin</label><input id="ar-end-${s.id}" name="ends_at" type="text" placeholder="jj/mm/aaaa hh:mm" value="${esc(toLocalInput(s.ends_at))}"></div>
+        ${stageStatusChip(s.status)}
+      </div>
+      <div class="ar-stage-grid">
+        <div class="field ar-f-mission"><label for="ar-mission-${s.id}">Mission du soir</label><select id="ar-mission-${s.id}" name="mission_key">${missionOptions(s.mission_key)}</select><div class="help" data-mission-help></div></div>
+        <div class="field ar-f-monument"><label for="ar-quest-${s.id}">Quête du monument</label><select id="ar-quest-${s.id}" name="monument_key">${monumentOptions(s.monument_key)}</select><div class="ar-params" data-params>${paramsHtml(s.monument_key, s.monument_params)}</div><div class="help" data-rule></div></div>
+      </div>
+      <div class="ar-stage-actions">
+        <button type="submit" class="btn btn-sm btn-primary">Enregistrer</button>
+        <button type="button" class="btn btn-sm btn-danger" data-delete-stage="${esc(String(s.number))}">Supprimer</button>
+        <span class="ar-stage-dirty" data-dirty-label>Modifiée, pas encore enregistrée</span>
+        <span class="ar-stage-meta">${started ? '⚠️ Étape commencée : la modifier recalcule ses résultats. ' : ''}${stageMeta(s)}</span>
+      </div>
+    </form>`;
+  }
+
+  /* Valeurs saisies d'une étape (pour les garder pendant un rechargement). */
+  function stageFormValues(form) {
+    const values = {};
+    ['city', 'landmark', 'starts_at', 'ends_at', 'mission_key', 'monument_key'].forEach((name) => { values[name] = form.elements[name].value; });
+    values.params = {};
+    $$('[data-param]', form).forEach((input) => { values.params[input.dataset.param] = input.value; });
+    return values;
+  }
+
+  function applyStageFormValues(form, values) {
+    ['city', 'landmark', 'starts_at', 'ends_at', 'mission_key'].forEach((name) => { form.elements[name].value = values[name]; });
+    form.elements.monument_key.value = values.monument_key;
+    $('[data-params]', form).innerHTML = paramsHtml(values.monument_key, values.params);
+  }
+
+  function updateStageHints(form) {
+    const s = stageById(form.dataset.stageId);
+    if (!s) return;
+    const missionKey = form.elements.mission_key.value;
+    const mission = missionOf(missionKey);
+    const missionHelp = $('[data-mission-help]', form);
+    if (!missionKey) {
+      missionHelp.textContent = 'L’enveloppe : une mission tirée au sort au départ de l’étape (sans répéter une mission déjà tirée tant que c’est possible), révélée à l’annonce du départ.';
+    } else if (s.mission_drawn && missionKey === s.mission_key) {
+      missionHelp.textContent = `🎲 Tirée au sort au départ : ${mission ? mission.description : missionKey}`;
+    } else {
+      missionHelp.textContent = mission ? mission.description : '';
+    }
+    const key = form.elements.monument_key.value;
+    const monument = monumentOf(key);
+    const rule = $('[data-rule]', form);
+    if (!monument) {
+      rule.textContent = 'Pas de monument à conquérir sur cette étape.';
+    } else {
+      const same = key === s.monument_key && !$$('[data-param]', form).some((i) => i.classList.contains('is-changed'));
+      const text = same && raceRules[s.number] ? raceRules[s.number] : monument.rule;
+      rule.innerHTML = `<strong>${esc(monument.title)}</strong> · ${esc(text)}${same ? '' : ' <span class="muted">(valeurs par défaut : enregistre pour voir la règle avec tes réglages)</span>'}`;
+    }
+  }
+
+  function markStageDirty(form, dirty) {
+    form.classList.toggle('is-dirty', dirty);
+    if (dirty) stageDirty.add(form.dataset.stageId); else stageDirty.delete(form.dataset.stageId);
+  }
+
+  function renderStages() {
+    if (!raceConfig) return;
+    const stages = raceConfig.stages || [];
+    // Saisies en cours gardées (par id d'étape : stable même après une renumérotation)
+    const kept = {};
+    $$('form.ar-stage', ar.stages).forEach((form) => {
+      if (stageDirty.has(form.dataset.stageId)) kept[form.dataset.stageId] = stageFormValues(form);
+    });
+    ar.cities.innerHTML = (raceConfig.cities || []).map((c) => `<option value="${esc(c)}"></option>`).join('');
+    ar.landmarks.innerHTML = (raceConfig.monuments || []).map((m) => `<option value="${esc(m.landmark)}">${esc(m.city)}</option>`).join('');
+    if (!stages.length) {
+      ar.stages.innerHTML = '<div class="empty"><div class="empty-icon">🗺️</div><div class="empty-title">Aucune étape</div>Ajoute une étape ou planifie-les ci-dessus.</div>';
+    } else {
+      ar.stages.innerHTML = stages.map(stageFormHtml).join('');
+    }
+    Array.from(stageDirty).forEach((id) => { if (!stages.some((s) => String(s.id) === id)) stageDirty.delete(id); });
+    $$('form.ar-stage', ar.stages).forEach((form) => {
+      const values = kept[form.dataset.stageId];
+      if (values) { applyStageFormValues(form, values); markStageDirty(form, true); }
+      validateParams(form);
+      updateStageHints(form);
+    });
+    ar.add.disabled = stages.length >= MAX_STAGES;
+    renderStagesSummary();
+  }
+
+  function renderStagesSummary() {
+    const stages = (raceConfig && raceConfig.stages) || [];
+    const planned = stages.filter((s) => s.starts_at && s.ends_at);
+    if (!stages.length) { ar.stagesSummary.textContent = ''; return; }
+    if (!planned.length) { ar.stagesSummary.textContent = `${plural(stages.length, 'étape')} à planifier`; return; }
+    const missing = stages.length - planned.length;
+    const span = `du ${shortDate(planned[0].starts_at)} au ${shortDate(planned[planned.length - 1].ends_at)}`;
+    ar.stagesSummary.textContent = `${plural(stages.length, 'étape')} · ${span}${missing ? ` · ${missing} sans dates` : ''}`;
+  }
+
+  function validateParams(form) {
+    const key = form.elements.monument_key.value;
+    const s = stageById(form.dataset.stageId);
+    let ok = true;
+    $$('[data-param]', form).forEach((input) => {
+      const error = paramError(key, input.dataset.param, input.value);
+      const slot = input.parentElement.querySelector('.ar-param-error');
+      if (slot) slot.textContent = error;
+      input.classList.toggle('is-invalid', !!error);
+      input.setAttribute('aria-invalid', error ? 'true' : 'false');
+      const before = s && key === s.monument_key ? (s.monument_params || {})[input.dataset.param] : undefined;
+      input.classList.toggle('is-changed', before !== undefined && !error && Number(String(input.value).replace(',', '.')) !== Number(before));
+      if (error) ok = false;
+    });
+    return ok;
+  }
+
+  ar.stages.addEventListener('input', (e) => {
+    const form = e.target.closest('form.ar-stage');
+    if (!form) return;
+    markStageDirty(form, true);
+    if (e.target.dataset.param !== undefined) { validateParams(form); updateStageHints(form); }
+  });
+  ar.stages.addEventListener('change', (e) => {
+    const form = e.target.closest('form.ar-stage');
+    if (!form) return;
+    markStageDirty(form, true);
+    if (e.target.name === 'monument_key') {
+      const s = stageById(form.dataset.stageId);
+      const values = s && s.monument_key === e.target.value ? s.monument_params : null;
+      $('[data-params]', form).innerHTML = paramsHtml(e.target.value, values);
+      validateParams(form);
+    }
+    updateStageHints(form);
+  });
+  ar.stages.addEventListener('submit', (e) => {
+    const form = e.target.closest('form.ar-stage');
+    if (!form) return;
+    e.preventDefault();
+    saveStage(form);
+  });
+  ar.stages.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-delete-stage]');
+    if (btn) deleteStage(parseInt(btn.dataset.deleteStage, 10), btn);
+  });
+
+  /* Corps du PATCH : seulement ce qui a changé ; null si une saisie est invalide (message affiché). */
+  function stagePatch(form, s) {
+    const body = {};
+    const city = form.elements.city.value.trim();
+    if (!city) { toast('La ville ne peut pas être vide.', { type: 'error' }); form.elements.city.focus(); return null; }
+    if (city !== s.city) body.city = city;
+    const landmark = form.elements.landmark.value.trim();
+    if (landmark !== (s.landmark || '')) body.landmark = landmark;
+    for (const name of ['starts_at', 'ends_at']) {
+      const input = form.elements[name];
+      if (input.value.trim() === toLocalInput(s[name])) continue;
+      const value = fromLocalInput(input.value);
+      if (value === undefined) {
+        toast('Date invalide : écris-la au format jj/mm/aaaa hh:mm (ex. 10/12/2026 18:00).', { type: 'error', timeout: 8000 });
+        input.focus();
+        return null;
+      }
+      body[name] = value;
+    }
+    const mission = form.elements.mission_key.value || null;
+    if (mission !== (s.mission_key || null)) body.mission_key = mission;
+    const monumentKey = form.elements.monument_key.value || null;
+    if (monumentKey !== (s.monument_key || null)) body.monument_key = monumentKey;
+    if (monumentKey) {
+      if (!validateParams(form)) {
+        toast('Corrige les paramètres du monument (en rouge).', { type: 'error' });
+        const bad = $('[data-param].is-invalid', form);
+        if (bad) bad.focus();
+        return null;
+      }
+      const monument = monumentOf(monumentKey);
+      const custom = {};
+      let changed = monumentKey !== s.monument_key;
+      $$('[data-param]', form).forEach((input) => {
+        const name = input.dataset.param;
+        const value = Number(String(input.value).replace(',', '.'));
+        if (monument && Number(monument.params[name]) !== value) custom[name] = value;
+        if (!changed && Number((s.monument_params || {})[name]) !== value) changed = true;
+      });
+      if (changed) body.monument_params = custom;
+    }
+    return body;
+  }
+
+  async function saveStage(form) {
+    const s = stageById(form.dataset.stageId);
+    if (!s) { await loadRace(); return; }
+    const body = stagePatch(form, s);
+    if (body === null) return;
+    if (!Object.keys(body).length) {
+      markStageDirty(form, false);
+      toast(`Étape ${s.number} : rien à enregistrer.`, { type: 'info', timeout: 3000 });
+      return;
+    }
+    const btn = form.querySelector('button[type="submit"]');
+    App.setLoading(btn, true);
+    try {
+      const r = await admin(() => api(`/api/admin/race/stages/${s.number}`, { method: 'PATCH', admin: true, body }));
+      if (r !== undefined) {
+        stageDirty.delete(String(s.id));
+        applyRaceConfig(r);
+        toast(`Étape ${s.number} (${body.city || s.city}) enregistrée.`, { type: 'success' });
+        load();
+        loadRaceRules();
+      }
+    } catch (err) {
+      toast(err.message, { type: 'error', timeout: 8000 });
+    } finally {
+      App.setLoading(btn, false);
+    }
+  }
+
+  async function deleteStage(number, btn) {
+    const s = ((raceConfig && raceConfig.stages) || []).find((x) => x.number === number);
+    if (!s) return;
+    const started = ['live', 'provisional', 'final'].includes(s.status);
+    const res = await App.confirm({
+      title: `Supprimer l'étape ${number} (${s.city}) ?`,
+      message: `${started ? '⚠️ Elle a déjà commencé : ses points disparaissent du classement. ' : ''}Les étapes suivantes sont renumérotées.`,
+      confirmText: 'Supprimer',
+      danger: true,
+    });
+    if (!res.ok) return;
+    App.setLoading(btn, true);
+    try {
+      const r = await admin(() => api(`/api/admin/race/stages/${number}`, { method: 'DELETE', admin: true }));
+      if (r !== undefined) {
+        stageDirty.delete(String(s.id));
+        applyRaceConfig(r);
+        toast(`Étape ${number} (${s.city}) supprimée.`, { type: 'success' });
+        load();
+        loadRaceRules();
+      }
+    } catch (err) {
+      toast(err.message, { type: 'error' });
+      App.setLoading(btn, false);
+    }
+  }
+
+  ar.add.addEventListener('click', async () => {
+    App.setLoading(ar.add, true);
+    try {
+      const r = await admin(() => api('/api/admin/race/stages', { method: 'POST', admin: true, body: {} }));
+      if (r !== undefined) {
+        applyRaceConfig(r);
+        const added = (r.stages || [])[(r.stages || []).length - 1];
+        toast(added ? `Étape ${added.number} ajoutée : ${added.city}${added.starts_at ? `, ${shortDate(added.starts_at)}` : ' (sans dates)'}.` : 'Étape ajoutée.', { type: 'success' });
+        const form = added ? $(`form.ar-stage[data-stage-id="${added.id}"]`, ar.stages) : null;
+        if (form) { form.scrollIntoView({ block: 'nearest' }); form.elements.city.focus(); form.elements.city.select(); }
+        load();
+        loadRaceRules();
+      }
+    } catch (err) {
+      toast(err.message, { type: 'error' });
+    } finally {
+      App.setLoading(ar.add, false);
     }
   });
 
@@ -395,9 +1141,16 @@
       : '🔒 Le challenge est terminé : les duos sont figés. Clique « Réinitialiser » (en gardant les joueurs inscrits) pour recomposer les duos et rouvrir les inscriptions.';
     els.teamsHelp.hidden = readOnly;
     els.teamsActions.hidden = readOnly;
-    // Tirage au hasard : seulement avant le départ (il remplace tous les duos, jokers compris)
+    // Tirage au hasard : seulement avant le départ (il remplace tous les duos, jokers compris).
+    // Course par étapes : les duos se forment avec la roue (bans, préférences, écart de rang).
+    const race = isRaceFormat();
     const autoBtn = $('#btn-team-auto');
-    if (autoBtn) autoBtn.hidden = status === 'running';
+    if (autoBtn) autoBtn.hidden = status === 'running' || race;
+    const wheelBtn = $('#btn-team-wheel');
+    if (wheelBtn) wheelBtn.hidden = !race || status === 'running';
+    els.teamsHelp.textContent = race
+      ? 'Les duos se forment avec la roue (page Roue). Ici, tu peux corriger un duo à la main : un nom, une couleur et deux joueurs. Un joueur déjà dans un autre duo est déplacé si tu le choisis ici.'
+      : 'Compose les duos à la main : un nom, une couleur et deux joueurs. Un joueur déjà dans un autre duo est déplacé si tu le choisis ici.';
     // Duos tirés puis vidés (joueurs supprimés un à un, duos supprimés…) : le statut reste « Duos formés »
     // et rien ne dit que l'accueil accepte encore les inscriptions ni que « Réinitialiser » rouvre tout.
     if (!readOnly && status === 'drawn' && !(state.players || []).some((p) => p.active !== false)) {
@@ -965,9 +1718,19 @@
     team_updated: () => { if (!els.panel.hidden) load(); },
     challenge_started: () => { if (!els.panel.hidden) load(); },
     challenge_finished: () => { if (!els.panel.hidden) load(); },
-    challenge_reset: () => { if (!els.panel.hidden) load(); },
+    challenge_reset: () => { if (!els.panel.hidden) { load(); loadRace(); loadWheel(); } },
     player_registered: () => { if (!els.panel.hidden) load(); },
     player_linked: () => { if (!els.panel.hidden) load(); },
+    // Course : réglages ou étapes modifiés (ici ou dans un autre onglet), étapes qui démarrent / finissent
+    race_updated: App.debounce(() => { if (!els.panel.hidden) { load(); loadRace(); } }, 400),
+    stage_started: App.debounce(() => { if (!els.panel.hidden) loadRace(); }, 1000),
+    stage_finished: App.debounce(() => { if (!els.panel.hidden) loadRace(); }, 1000),
+    monument_conquered: App.debounce(() => { if (!els.panel.hidden) loadRace(); }, 1000),
+    // Roue des duos (page /roue)
+    wheel_started: () => { if (!els.panel.hidden) loadWheel(); },
+    wheel_spin: App.debounce(() => { if (!els.panel.hidden) loadWheel(); }, 1000),
+    wheel_done: () => { if (!els.panel.hidden) { loadWheel(); load(); } },
+    wheel_cancelled: () => { if (!els.panel.hidden) loadWheel(); },
   });
 
   (async () => {

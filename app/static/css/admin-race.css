@@ -1,0 +1,173 @@
+/* ==========================================================================
+   Admin → Course (format « race ») et Roue des duos
+   S'appuie sur les jetons de app.css (--surface, --accent, --green…).
+   ========================================================================== */
+
+.ar-small { font-size: 12.5px; }
+.ar-format-chip { color: var(--text); }
+#challenge-form input:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* --------------------------------------------------------------------------
+   Choix du format
+   -------------------------------------------------------------------------- */
+.ar-formats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ar-format {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 14px 16px; border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.ar-format:hover { border-color: rgba(255, 255, 255, 0.22); }
+.ar-format:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ar-format.is-active { background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 60%, transparent); cursor: default; }
+.ar-format:disabled { opacity: 0.6; }
+.ar-format-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.ar-format-head strong { color: var(--text-strong); font-size: 15px; }
+.ar-format-radio {
+  flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--muted); display: inline-flex; align-items: center; justify-content: center;
+}
+.ar-format.is-active .ar-format-radio { border-color: var(--accent); }
+.ar-format.is-active .ar-format-radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.ar-format-text { font-size: 13px; line-height: 1.45; color: var(--muted); }
+.ar-format.is-active .ar-format-text { color: var(--text); }
+
+/* --------------------------------------------------------------------------
+   Blocs de réglages
+   -------------------------------------------------------------------------- */
+.ar-block { display: flex; flex-direction: column; gap: 14px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); min-width: 0; }
+.ar-block .section-head { margin-bottom: 0; }
+.ar-h { margin: 0; font-size: 15px; font-weight: 700; }
+.ar-block > .help { margin: 0; }
+
+/* Barème des places */
+.ar-scale { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.ar-place {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; width: 68px;
+  padding: 6px 6px 7px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border);
+}
+.ar-place.is-first { background: var(--accent-soft); border-color: rgba(229, 182, 77, 0.35); }
+.ar-place-name { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.ar-place.is-first .ar-place-name { color: var(--accent); }
+.ar-place input { padding: 6px 4px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.ar-place input::-webkit-outer-spin-button, .ar-place input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.ar-scale-actions { display: inline-flex; flex-direction: column; justify-content: center; gap: 4px; }
+.ar-scale-actions .btn { min-width: 34px; padding: 4px 8px; }
+
+/* Contrôle des rangs */
+.ar-switch-row { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.ar-switch-row .switch { margin-top: 2px; }
+.ar-switch-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ar-switch-text strong { color: var(--text-strong); font-size: 14px; }
+
+/* Génération des étapes */
+.ar-gen-row {
+  display: grid; gap: 12px; align-items: end;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 0.7fr) auto;
+}
+
+/* --------------------------------------------------------------------------
+   Tableau des étapes
+   -------------------------------------------------------------------------- */
+.ar-stages { display: flex; flex-direction: column; gap: 12px; }
+.ar-stage {
+  --stage-color: var(--muted-2);
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  padding: 14px 16px; border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border); border-left: 4px solid var(--stage-color);
+}
+.ar-stage.is-upcoming { --stage-color: var(--blue); }
+.ar-stage.is-live { --stage-color: var(--green); }
+.ar-stage.is-provisional { --stage-color: var(--accent); }
+.ar-stage.is-final { --stage-color: var(--accent); }
+.ar-stage.is-dirty { border-color: rgba(229, 182, 77, 0.45); border-left-color: var(--stage-color); }
+.ar-stage-top {
+  display: grid; gap: 10px; align-items: end;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) minmax(150px, 0.8fr) minmax(150px, 0.8fr) auto;
+}
+.ar-stage-num {
+  width: 32px; height: 32px; margin-bottom: 5px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums;
+  background: var(--surface-3); color: var(--text); border: 2px solid var(--stage-color);
+}
+.ar-stage.is-final .ar-stage-num, .ar-stage.is-provisional .ar-stage-num { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ar-stage.is-live .ar-stage-num { background: #fff; color: var(--bg); border-color: var(--green); box-shadow: 0 0 0 4px var(--green-soft); }
+.ar-stage-status { align-self: end; margin-bottom: 9px; justify-self: end; }
+.ar-stage-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; align-items: start; }
+.ar-stage-grid .help { margin-top: 2px; }
+.ar-stage-grid .help strong { color: var(--accent); font-weight: 700; }
+
+/* Paramètres de la quête */
+.ar-params { display: flex; flex-wrap: wrap; gap: 10px; }
+.ar-params:empty { display: none; }
+.ar-param { display: flex; flex-direction: column; gap: 4px; flex: 1 1 150px; min-width: 0; }
+.ar-param-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.ar-param input { padding: 8px 10px; font-variant-numeric: tabular-nums; }
+.ar-param input.is-changed { border-color: rgba(229, 182, 77, 0.6); }
+.ar-param input.is-invalid { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+.ar-param-hint { font-size: 11.5px; color: var(--muted); }
+.ar-param-error { font-size: 12px; font-weight: 600; color: #ff8a8a; }
+.ar-param-error:empty { display: none; }
+
+.ar-stage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ar-stage-dirty { display: none; font-size: 12px; font-weight: 600; color: var(--accent); }
+.ar-stage.is-dirty .ar-stage-dirty { display: inline; }
+.ar-stage-meta { margin-left: auto; font-size: 12px; color: var(--muted); text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.ar-stage-meta:empty { display: none; }
+
+/* --------------------------------------------------------------------------
+   Roue des duos
+   -------------------------------------------------------------------------- */
+.ar-wheel-body { display: flex; align-items: center; gap: 18px; }
+.ar-wheel-icon {
+  flex: 0 0 auto; width: 56px; height: 56px; border-radius: 16px; font-size: 30px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); border: 1px solid rgba(229, 182, 77, 0.3);
+}
+.ar-wheel-text { flex: 1 1 auto; min-width: 0; }
+.ar-wheel-text p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
+.ar-wheel-text p:last-child { margin-bottom: 0; }
+
+/* --------------------------------------------------------------------------
+   Fenêtre « Réinitialiser » : format de la nouvelle édition
+   -------------------------------------------------------------------------- */
+.ar-reset-formats { border: 0; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; min-width: 0; }
+.ar-reset-formats legend { padding: 0; margin-bottom: 8px; }
+.ar-reset-format {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface-2);
+}
+.ar-reset-format input { margin-top: 3px; flex: 0 0 auto; accent-color: var(--accent); width: 16px; height: 16px; }
+.ar-reset-format > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ar-reset-format strong { color: var(--text-strong); }
+.ar-reset-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ar-reset-format:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); }
+
+/* --------------------------------------------------------------------------
+   Responsive
+   -------------------------------------------------------------------------- */
+@media (max-width: 980px) {
+  .ar-stage-top { grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .ar-stage-top .ar-f-start { grid-column: 1 / span 2; }
+  .ar-stage-top .ar-f-end { grid-column: 3 / span 2; }
+  .ar-stage-status { grid-column: 4; grid-row: 1; }
+  .ar-gen-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ar-gen-row .btn { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .ar-formats { grid-template-columns: minmax(0, 1fr); }
+  .ar-stage { padding: 12px; }
+  .ar-stage-top { grid-template-columns: 34px minmax(0, 1fr) auto; }
+  .ar-stage-top .field { grid-column: 1 / -1; }
+  .ar-stage-top .ar-f-city { grid-column: 2; grid-row: 1; }
+  .ar-stage-top .ar-f-start, .ar-stage-top .ar-f-end { grid-column: 1 / -1; }
+  .ar-stage-status { grid-column: 3; grid-row: 1; }
+  .ar-stage-grid { grid-template-columns: minmax(0, 1fr); }
+  .ar-stage-actions .btn { flex: 1 1 auto; }
+  .ar-stage-meta { margin-left: 0; text-align: left; width: 100%; }
+  .ar-wheel-body { flex-wrap: wrap; }
+  .ar-wheel-body .btn { width: 100%; }
+  .ar-place { width: 60px; }
+}
