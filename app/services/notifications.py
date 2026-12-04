@@ -678,16 +678,100 @@ def _trophy_line(trophy: Mapping[str, Any]) -> str | None:
     return f"{trophy.get('icon')} {trophy.get('title')} — {body}"
 
 
+def _race_points(value: int) -> str:
+    """« 1 pt », « 42 pts »."""
+    return f"{value} pt" + ("s" if abs(value) > 1 else "")
+
+
+def _race_podium_line(index: int, team: Mapping[str, Any]) -> str:
+    """« 🥇 **Duo Bleu** — Alice & Bob · **42 pts** · 2 étapes gagnées · +120 LP »."""
+    mates = " & ".join(p.get("display_name") or "?" for p in team.get("players") or [])
+    won = int(team.get("stages_won") or 0)
+    parts = [f"**{_race_points(int(team.get('points') or 0))}**"]
+    if won:
+        parts.append(f"{won} étape" + (" gagnée" if won == 1 else "s gagnées"))
+    lp = team.get("race_lp", team.get("lp_net"))
+    parts.append(format_lp_delta(int(lp or 0)))
+    return f"{PODIUM_MEDALS[index]} **{team.get('name')}**" + (f" — {mates}" if mates else "") + " · " + " · ".join(parts)
+
+
+# Statuts d'une étape (`race.stage_status`) déjà commencée
+_RACE_STARTED = ("live", "provisional", "final")
+
+
+def _race_stage_lines(palmares: Mapping[str, Any]) -> list[str]:
+    """Une ligne par étape commencée (vainqueur et points), puis une par monument (conquérant ou
+    invaincu). Les étapes à venir (palmarès provisoire) sont omises."""
+    lines: list[str] = []
+    for stage in palmares.get("stages") or []:
+        status = stage.get("status")
+        if status not in _RACE_STARTED:
+            continue
+        head = f"🏁 **{stage.get('number')} · {stage.get('city')}**"
+        winner = stage.get("winner")
+        live = " *(en cours)*" if status == "live" else ""
+        if winner:
+            lead = "en tête : " if status == "live" else ""
+            lines.append(f"{head} — {lead}**{winner.get('name')}** · {_race_points(int(winner.get('points') or 0))}{live}")
+        else:
+            lines.append(f"{head} — personne n'a encore marqué{live}" if live else f"{head} — personne n'a joué")
+    monuments = [m for m in palmares.get("monuments") or [] if m.get("status") in ("conquered", "unconquered")]
+    stage_status = {s.get("number"): s.get("status") for s in palmares.get("stages") or []}
+    if monuments and lines:
+        lines.append("")
+    for monument in monuments:
+        place = monument.get("landmark") or monument.get("title") or "?"
+        head = f"🏛️ **{place}** ({monument.get('city')})"
+        conquered = [c for c in monument.get("conquered") or [] if c.get("name")]
+        if conquered:
+            names = " & ".join(f"**{c.get('name')}**" for c in conquered)
+            lines.append(f"{head} — conquis par {names}")
+        elif stage_status.get(monument.get("number")) == "live":
+            lines.append(f"{head} — pas encore conquis")
+        else:
+            lines.append(f"{head} — invaincu")
+    return lines
+
+
+def _fit_palmares_embeds(embeds: list[dict[str, Any]], trimmable: Sequence[int], reserve: int = 0) -> None:
+    """Garde-fou Discord : total des cartes ≤ `EMBEDS_TOTAL_LIMIT` (`reserve` : texte ajouté
+    après) et chaque texte ≤ 4096 caractères. Les dernières lignes des cartes `trimmable` les plus
+    longues sautent (remplacées par « … »)."""
+    cut: set[int] = set()
+
+    def too_big() -> bool:
+        total = sum(_embed_size(e) for e in embeds) + reserve
+        longest = max((len(embeds[i]["description"]) for i in trimmable), default=0)
+        return total > EMBEDS_TOTAL_LIMIT or longest + reserve > EMBED_TEXT_LIMITS["description"] - 96
+
+    while too_big():
+        candidates = [i for i in trimmable if len(embeds[i]["description"].split("\n")) > (2 if i in cut else 1)]
+        if not candidates:
+            break
+        index = max(candidates, key=lambda i: len(embeds[i]["description"]))
+        lines = embeds[index]["description"].split("\n")
+        body = lines[:-1] if index in cut else lines  # « … » déjà ajouté : on le retire avant
+        body = body[:-1]
+        while body and not body[-1].strip():
+            body.pop()
+        cut.add(index)
+        embeds[index]["description"] = "\n".join(body + ["…"])
+
+
 def build_palmares_message(
     palmares: Mapping[str, Any], *, settings: Settings | None = None
 ) -> tuple[str, list[dict[str, Any]]]:
     """(texte, cartes) du palmarès : podium des duos, trophées de duo, trophées individuels et de
-    la honte, lien vers la page `/palmares` (victoires et exploits de chacun)."""
+    la honte, lien vers la page `/palmares` (victoires et exploits de chacun).
+
+    Course par étapes (`format` « race ») : podium aux points (étapes gagnées, LP), plus une carte
+    « Les étapes » (vainqueur de chaque étape, conquérant ou non de chaque monument)."""
     settings = settings if settings is not None else get_settings()
     link = share_link("/palmares", settings)
     label = palmares.get("edition_label") or "1re édition"
     name = palmares.get("name") or "Pékin Express LoL"
     final = bool(palmares.get("final"))
+    race_format = palmares.get("format") == "race"
     podium = list(palmares.get("podium") or [])
     winner = podium[0] if podium else None
     duo = ""
@@ -699,12 +783,17 @@ def build_palmares_message(
 
     podium_lines = []
     for index, team in enumerate(podium[:3]):
+        if race_format:
+            podium_lines.append(_race_podium_line(index, team))
+            continue
         mates = " & ".join(p.get("display_name") or "?" for p in team.get("players") or [])
         record = f"{team.get('wins', 0)} V / {team.get('losses', 0)} D"
         podium_lines.append(
             f"{PODIUM_MEDALS[index]} **{team.get('name')}** — {mates} · **{format_lp_delta(int(team.get('lp_net') or 0))}**"
             f" nets · {record}"
         )
+    if race_format:
+        return _build_race_palmares(content, label, link, podium_lines, palmares)
     duo_lines = [line for line in (_trophy_line(t) for t in palmares.get("team_trophies") or []) if line]
     glory = [line for line in (_trophy_line(t) for t in palmares.get("trophies") or [] if t.get("category") != "honte") if line]
     shame = [line for line in (_trophy_line(t) for t in palmares.get("trophies") or [] if t.get("category") == "honte") if line]
@@ -731,6 +820,42 @@ def build_palmares_message(
     while sum(_embed_size(e) for e in embeds) > EMBEDS_TOTAL_LIMIT and len(embeds[1]["description"].split("\n")) > 3:
         lines = embeds[1]["description"].split("\n")
         embeds[1]["description"] = "\n".join(lines[:-2] + ["…"])
+    return content, embeds
+
+
+def _build_race_palmares(
+    content: str, label: str, link: str, podium_lines: list[str], palmares: Mapping[str, Any]
+) -> tuple[str, list[dict[str, Any]]]:
+    """Cartes du palmarès d'une course par étapes : vainqueurs (points), étapes et monuments,
+    trophées individuels, trophées de la honte. Toujours dans les limites Discord."""
+    duo_lines = [line for line in (_trophy_line(t) for t in palmares.get("team_trophies") or []) if line]
+    glory = [line for line in (_trophy_line(t) for t in palmares.get("trophies") or [] if t.get("category") != "honte") if line]
+    shame = [line for line in (_trophy_line(t) for t in palmares.get("trophies") or [] if t.get("category") == "honte") if line]
+    stage_lines = _race_stage_lines(palmares)
+
+    embeds: list[dict[str, Any]] = [
+        {
+            "title": f"🏆 Les vainqueurs · {label}",
+            "url": link,
+            "description": "\n".join(podium_lines + ([""] + duo_lines if duo_lines else [])) or "Pas encore de duo classé.",
+            "color": COLOR_GOLD,
+        },
+    ]
+    # Pas d'`url` sur les cartes suivantes : Discord n'affiche qu'une carte par URL identique
+    if stage_lines:
+        embeds.append(
+            {"title": "🗺️ Les étapes et les monuments", "description": "\n".join(stage_lines), "color": COLOR_DRAW}
+        )
+    embeds.append(
+        {"title": "🎖️ Trophées individuels", "description": "\n".join(glory) or "Aucun trophée décerné.", "color": COLOR_INFO}
+    )
+    if shame:
+        embeds.append({"title": "🤡 Trophées de la honte", "description": "\n".join(shame), "color": COLOR_LOSS})
+    footer_link = f"\n\n[📜 Victoires et exploits de chacun sur le site]({link})"
+    embeds[-1]["footer"] = {"text": FOOTER_TEXT}
+    # Les cartes les plus longues perdent leurs dernières lignes ; le podium et le lien restent toujours
+    _fit_palmares_embeds(embeds, list(range(1, len(embeds))), reserve=len(footer_link))
+    embeds[-1]["description"] += footer_link
     return content, embeds
 
 

@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Admin · {{ challenge.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/admin-race.css?v={{ asset_v }}">{% endblock %}
 
 {% block content %}
 <div class="page-head">
   <div>
     <span class="section-label">Organisateur</span>
     <h1 class="page-title">Administration <span id="admin-status"></span></h1>
-    <p class="page-sub">Démarrer, terminer, composer les duos, gérer les joueurs, surveiller le suivi.</p>
+    <p class="page-sub">Démarrer, terminer, régler la course, composer les duos, gérer les joueurs, surveiller le suivi.</p>
   </div>
   <div class="btn-row" id="admin-head-actions" hidden>
     <button type="button" class="btn btn-ghost btn-sm" id="btn-logout">Se déconnecter</button>
@@ -40,15 +41,16 @@
     <form id="challenge-form" class="stack">
       <div class="form-row">
         <div class="field"><label for="ch-name">Nom</label><input id="ch-name" name="name" type="text" maxlength="60"></div>
-        <div class="field"><label for="ch-gpd">Games par jour et par joueur</label><input id="ch-gpd" name="games_per_day" type="number" min="1" max="50"></div>
+        <div class="field" id="ch-gpd-field"><label for="ch-gpd">Games par jour et par joueur</label><input id="ch-gpd" name="games_per_day" type="number" min="1" max="50"></div>
       </div>
-      <div class="form-row">
+      <div class="notice ar-dates-note" id="ch-race-dates" hidden>🗺️ <strong>Course par étapes</strong> : le début et la fin du challenge suivent les étapes (début de l'étape 1 → fin de la dernière). Planifie-les dans la section <a href="#course">Course</a> ci-dessous ; « Démarrer » reste nécessaire.</div>
+      <div class="form-row" id="ch-dates-row">
         <div class="field"><label for="ch-start">Début (jj/mm/aaaa hh:mm, heure de Paris)</label><input id="ch-start" name="start_at" type="text" placeholder="jj/mm/aaaa hh:mm" autocomplete="off"><div class="help">Seules les parties terminées après comptent. Tu peux cliquer « Démarrer » à l'avance : le suivi commencera à cette heure.</div></div>
         <div class="field"><label for="ch-end">Fin (jj/mm/aaaa hh:mm)</label><input id="ch-end" name="end_at" type="text" placeholder="jj/mm/aaaa hh:mm" autocomplete="off"><div class="help">Fin automatique à cette heure (les parties terminées après ne comptent pas). Vide = jusqu'au clic sur « Terminer ».</div></div>
       </div>
       <div class="form-row">
         <div class="field"><label for="ch-jokers">Jokers par duo</label><input id="ch-jokers" name="jokers_per_team" type="number" min="0" max="10"><div class="help">Un duo l'active sur la page Duos, un jour du challenge. 0 = pas de joker.</div></div>
-        <div class="field"><label for="ch-joker-extra">Parties en plus avec le joker</label><input id="ch-joker-extra" name="joker_extra_games" type="number" min="0" max="20"><div class="help">Ce jour-là, pour les deux joueurs (ex. 3 → 13 parties au lieu de 10), seulement pour les parties terminées après l'activation.</div></div>
+        <div class="field"><label for="ch-joker-extra">Parties en plus avec le joker</label><input id="ch-joker-extra" name="joker_extra_games" type="number" min="0" max="20"><div class="help" id="ch-joker-extra-help">Ce jour-là, pour les deux joueurs (ex. 3 → 13 parties au lieu de 10), seulement pour les parties terminées après l'activation.</div></div>
       </div>
       <label class="check"><input type="checkbox" name="track_flex" id="ch-flex"> Suivre aussi la file Flex</label>
       <div class="btn-row">
@@ -61,6 +63,83 @@
     </form>
   </section>
 
+  <section class="card admin-section ar" id="course" aria-labelledby="ar-title">
+    <div class="section-head">
+      <span class="section-label" id="ar-title">Course</span>
+      <a href="/regles" class="muted">Page des règles →</a>
+    </div>
+    <div class="ar-formats" id="ar-formats" role="radiogroup" aria-label="Format du challenge">
+      <button type="button" class="ar-format" role="radio" aria-checked="false" data-format="race">
+        <span class="ar-format-head"><span class="ar-format-radio" aria-hidden="true"></span><strong>Course par étapes</strong><span class="chip chip-gold">v2</span></span>
+        <span class="ar-format-text">Un soir = une étape dans une ville. Le duo qui gagne le plus de LP pendant l'étape marque le plus de points (barème ci-dessous), plus la mission du soir et le monument de la ville. Seules les parties jouées <strong>en duo</strong> (les deux joueurs dans la même équipe, en Solo/Duo) comptent. Le classement général se joue aux points.</span>
+      </button>
+      <button type="button" class="ar-format" role="radio" aria-checked="false" data-format="classic">
+        <span class="ar-format-head"><span class="ar-format-radio" aria-hidden="true"></span><strong>Classique</strong><span class="chip">v1</span></span>
+        <span class="ar-format-text">Le duo qui gagne le plus de LP nets sur toute la durée du challenge l'emporte. Chaque joueur joue ses parties de son côté, seul ou en duo, avec un quota de parties par jour et par joueur.</span>
+      </button>
+    </div>
+    <p class="help mt-sm" id="ar-classic-note" hidden>Format classique : le début, la fin et le nombre de parties se règlent dans la section Challenge. Passe en « Course par étapes » pour régler le barème, les missions, les monuments et les étapes.</p>
+
+    <div class="ar-race" id="ar-race" hidden>
+      <form class="ar-block" id="ar-settings" autocomplete="off" novalidate>
+        <h3 class="ar-h">Points et règles</h3>
+        <div class="field">
+          <span class="label" id="ar-scale-label">Barème des places de l'étape</span>
+          <div class="ar-scale" id="ar-scale" role="group" aria-labelledby="ar-scale-label"></div>
+          <div class="help">Points de la 1re, 2e, 3e… place au classement de l'étape (LP gagnés ensemble ce soir-là). Au-delà de la liste : 0 point. Un duo qui n'a pas joué l'étape ne marque rien.</div>
+        </div>
+        <div class="form-row form-row-3">
+          <div class="field"><label for="ar-mission-points">Mission du soir réussie (points)</label><input id="ar-mission-points" name="mission_points" type="number" min="0" max="1000" step="1" inputmode="numeric"><div class="help">Pour chaque duo qui la réussit.</div></div>
+          <div class="field"><label for="ar-monument-points">Monument conquis (points)</label><input id="ar-monument-points" name="monument_points" type="number" min="0" max="1000" step="1" inputmode="numeric"><div class="help">Seulement pour le premier duo qui réussit la quête.</div></div>
+          <div class="field"><label for="ar-gpd">Parties par duo et par étape</label><input id="ar-gpd" name="games_per_day" type="number" min="1" max="100" step="1" inputmode="numeric"><div class="help">Les premières parties en duo comptent, les suivantes sont « hors quota ».</div></div>
+        </div>
+        <label class="ar-switch-row" for="ar-rank">
+          <span class="switch"><input type="checkbox" id="ar-rank" name="duo_rank_check"><span class="track"></span></span>
+          <span class="ar-switch-text"><strong>Contrôle des rangs pour les duos</strong><span class="help" id="ar-rank-help"></span></span>
+        </label>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary" id="ar-save">Enregistrer les points</button>
+          <span class="muted ar-small" id="ar-settings-state"></span>
+        </div>
+      </form>
+
+      <form class="ar-block" id="ar-generate" autocomplete="off" novalidate>
+        <h3 class="ar-h">Planifier les étapes</h3>
+        <p class="help">Un soir par jour à partir de l'étape 1, à l'heure de Paris. Les villes, monuments et missions déjà choisis sont gardés par numéro ; les étapes en trop sont supprimées. Une fin avant le début (18:00 → 00:00) tombe le lendemain.</p>
+        <div class="ar-gen-row">
+          <div class="field"><label for="ar-gen-date">Date de l'étape 1</label><input id="ar-gen-date" name="first_date" type="text" placeholder="jj/mm/aaaa" inputmode="numeric" autocomplete="off"></div>
+          <div class="field"><label for="ar-gen-start">Début</label><input id="ar-gen-start" name="start" type="text" placeholder="18:00" autocomplete="off"></div>
+          <div class="field"><label for="ar-gen-end">Fin</label><input id="ar-gen-end" name="end" type="text" placeholder="00:00" autocomplete="off"></div>
+          <div class="field"><label for="ar-gen-count">Étapes</label><input id="ar-gen-count" name="count" type="number" min="1" max="20" step="1" inputmode="numeric"></div>
+          <button type="submit" class="btn" id="ar-gen-submit">📅 Planifier</button>
+        </div>
+      </form>
+
+      <div class="ar-block">
+        <div class="section-head"><h3 class="ar-h">Les étapes</h3><span class="muted ar-small" id="ar-stages-summary"></span></div>
+        <div class="ar-stages" id="ar-stages"><div class="muted">Chargement…</div></div>
+        <datalist id="ar-cities"></datalist>
+        <datalist id="ar-landmarks"></datalist>
+        <div class="btn-row mt-sm">
+          <button type="button" class="btn" id="ar-add">➕ Ajouter une étape</button>
+          <span class="help">Ajoutée à la fin, le lendemain de la dernière étape planifiée.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card admin-section ar-wheel" id="roue-admin">
+    <div class="section-head"><span class="section-label">Roue des duos</span><span class="muted ar-small" id="ar-wheel-status"></span></div>
+    <div class="ar-wheel-body">
+      <span class="ar-wheel-icon" aria-hidden="true">🎡</span>
+      <div class="ar-wheel-text">
+        <p>Les duos se forment sur la page <strong>Roue</strong>, en direct devant tout le monde. Avec le mot de passe organisateur, tu y saisis pour chaque joueur <strong>1 ban</strong> et <strong>1 préférence</strong>, puis chaque joueur tourne la roue à son tour : elle ne propose que des partenaires possibles (pas de ban, écart de rang respecté si le contrôle est actif) et favorise un peu les préférences. Les bans ne sont jamais montrés ; les préférences sont révélées à la fin.</p>
+        <p class="help" id="ar-wheel-classic" hidden>En format classique, tu peux aussi former les duos au hasard ou à la main (section Duos ci-dessous).</p>
+      </div>
+      <a class="btn btn-primary" href="/roue" id="ar-wheel-link">🎡 Ouvrir la roue des duos</a>
+    </div>
+  </section>
+
   <section class="card admin-section" id="duos">
     <div class="section-head"><span class="section-label">Duos</span><a href="/duos" class="muted" id="teams-admin-link">Voir la page Duos →</a></div>
     <p class="help" id="teams-admin-help">Compose les duos à la main : un nom, une couleur et deux joueurs. Un joueur déjà dans un autre duo est déplacé si tu le choisis ici.</p>
@@ -70,6 +149,7 @@
       <button type="button" class="btn" id="btn-team-add">➕ Ajouter un duo</button>
       <span class="grow"></span>
       <button type="button" class="btn btn-ghost btn-sm" id="btn-team-auto" title="Mélange les joueurs actifs et liés, puis crée les duos">🎲 Former les duos au hasard</button>
+      <a class="btn btn-sm" href="/roue" id="btn-team-wheel" hidden title="Bans, préférences et tirage en direct">🎡 Former les duos avec la roue</a>
     </div>
     <div class="unassigned-admin mt-sm" id="teams-unassigned" hidden></div>
   </section>

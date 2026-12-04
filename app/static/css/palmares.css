@@ -4,6 +4,7 @@
    ========================================================================== */
 
 #pm-root .avatar-md { --avatar-size: 42px; }
+#pm-root .small, .pm-sub-note { font-size: 12.5px; }
 .pm-name { font-weight: 700; color: var(--text-strong); min-width: 0; overflow-wrap: anywhere; }
 .pm-name a { color: inherit; }
 .pm-team-chip { max-width: 180px; font-size: 11px; padding: 1px 8px; min-width: 0; }
@@ -55,6 +56,61 @@
 .pm-rest-pos { width: 22px; font-weight: 800; color: var(--muted); text-align: center; flex: 0 0 auto; }
 .pm-rest .truncate { flex: 1 1 auto; min-width: 0; }
 .pm-rest-lp { margin-left: auto; font-weight: 700; flex: 0 0 auto; }
+
+/* Course par étapes : points au podium */
+.pm-team-points { font-size: 30px; font-weight: 900; line-height: 1; color: var(--text-strong); letter-spacing: -0.02em; }
+.pm-team-points span { font-size: 14px; font-weight: 700; color: var(--muted); letter-spacing: 0; }
+.pm-podium-card.place-1 .pm-team-points { font-size: 38px; color: var(--accent); }
+
+/* --------------------------------------------------------------------------
+   Course : classement général par étape
+   -------------------------------------------------------------------------- */
+.pm-gen-table { min-width: calc(260px + var(--pm-gen-cols, 5) * 78px); }
+.pm-gen-table th, .pm-gen-table td { padding: 10px 12px; border-top: 1px solid var(--border); white-space: nowrap; }
+.pm-gen-table thead th { border-top: 0; font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); text-align: left; }
+.pm-gen-table th.center, .pm-gen-table td.center { text-align: center; }
+.pm-gen-table th.right, .pm-gen-table td.right { text-align: right; }
+.pm-gen-table thead th.is-live { color: var(--green); }
+.pm-gen-pos { width: 36px; font-weight: 800; color: var(--muted); }
+.pm-gen-table tbody tr:first-child .pm-gen-pos { color: var(--accent); }
+.pm-gen-table td.is-won { color: var(--accent); font-weight: 700; }
+.pm-gen-table td.is-provisional { font-style: italic; color: var(--muted); }
+.pm-gen-table td.is-won.is-provisional { color: color-mix(in srgb, var(--accent) 70%, var(--muted)); }
+.pm-gen-none { color: var(--muted-2); }
+.pm-gen-total { font-weight: 800; font-size: 17px; color: var(--text-strong); }
+.pm-gen-star { color: var(--accent); }
+
+/* --------------------------------------------------------------------------
+   Course : les étapes
+   -------------------------------------------------------------------------- */
+.pm-stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+.pm-stage {
+  display: flex; flex-direction: column; gap: 12px; padding: 18px; min-width: 0;
+  border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border);
+}
+.pm-stage.has-conquest { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--surface)), var(--surface)); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.pm-stage.is-live { border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
+.pm-stage.is-upcoming, .pm-stage.is-unplanned { opacity: 0.72; }
+.pm-stage-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.pm-stage-icon { flex: 0 0 auto; color: var(--accent); display: inline-flex; }
+.pm-stage.is-upcoming .pm-stage-icon, .pm-stage.is-unplanned .pm-stage-icon { color: var(--muted); }
+.pm-lm-icon .pm-lm-fill { fill: var(--surface); }
+.pm-stage.has-conquest .pm-lm-icon .pm-lm-fill { fill: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.pm-stage-id { flex: 1 1 auto; min-width: 0; }
+.pm-stage-kicker { font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.pm-stage-landmark { margin: 2px 0 0; font-size: 17px; overflow-wrap: anywhere; }
+.pm-stage-status { flex: 0 0 auto; align-self: flex-start; }
+.pm-stage-winner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.pm-stage-winner .pm-team-chip { max-width: 100%; }
+.pm-stage-points { font-weight: 800; color: var(--text-strong); }
+.pm-stage-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.pm-stage-row { display: flex; gap: 10px; align-items: flex-start; min-width: 0; font-size: 13.5px; }
+.pm-stage-row-icon { flex: 0 0 auto; width: 20px; text-align: center; line-height: 1.5; }
+.pm-stage-row-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.pm-stage-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pm-stage-quest { color: var(--accent); }
+.pm-stage-conquered { color: var(--accent); }
+.pm-stage-unconquered { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 
 /* --------------------------------------------------------------------------
    Trophées
@@ -117,6 +173,9 @@
 }
 @media (max-width: 420px) {
   .pm-hero { padding: 18px 14px 14px; }
+  .pm-stages { grid-template-columns: minmax(0, 1fr); }
+  .pm-stage { padding: 14px; }
+  .pm-stage-head { gap: 10px; }
   .pm-players { grid-template-columns: 1fr; }
   .pm-grid { grid-template-columns: 1fr; }
   .pm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
