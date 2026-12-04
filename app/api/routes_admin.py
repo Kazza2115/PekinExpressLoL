@@ -413,6 +413,9 @@ async def finish_challenge(
     planned_end = as_utc(challenge.end_at)
     challenge.end_at = planned_end if planned_end is not None and planned_end < now else now
     session.add(challenge)
+    from app.services.race import close_stages_at  # import local (fin du challenge seulement)
+
+    close_stages_at(session, challenge)  # course : les étapes s'arrêtent à la fin réelle
     session.commit()
     session.refresh(challenge)
     payload = challenge_to_dict(challenge)

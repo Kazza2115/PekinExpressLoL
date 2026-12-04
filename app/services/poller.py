@@ -69,7 +69,9 @@ from app.services.notifications import (
     group_match_notices,
     send_discord,
 )
+from app.services import race as race_engine
 from app.services.race_announce import announce_race
+from app.services.race_flags import race_game_flags, rows_by_match
 from app.services.scoreboard import player_highlights
 from app.services.stats import absolute_lp, day_key, format_rank, split_daily_quota
 from app.state import AppState, LiveGameState, PollReport
@@ -874,12 +876,20 @@ class Poller:
         for touched_player in touched.values():
             backfill_lp_changes(session, touched_player)
             doubled.extend((touched_player, game, usual) for game, usual in assess_double_lp(session, touched_player))
+        # Format « course » : la partie compte-t-elle (en duo, dans une étape, dans le quota) ?
+        race_flags = self._race_flags(
+            session, challenge, [game for _p, game, _u in doubled] + [part for _p, part in recorded]
+        )
         # Seules les victoires qui comptent (dans la fenêtre, dans le quota) perdent leur bonus
         counted_doubles: list[DoubleLpNotice] = []
         for doubled_player, game, usual in doubled:
-            _number, over_quota, outside = self._quota_position(session, doubled_player, game, challenge, ctx)
-            if over_quota or outside:
-                continue
+            if race_flags is not None:
+                if not (race_flags.get((doubled_player.id, game.match_id)) or {}).get("counted"):
+                    continue
+            else:
+                _number, over_quota, outside = self._quota_position(session, doubled_player, game, challenge, ctx)
+                if over_quota or outside:
+                    continue
             self._publish_double_lp(doubled_player, game)
             counted_doubles.append(
                 DoubleLpNotice(
@@ -890,11 +900,21 @@ class Poller:
         notices: list[MatchNotice] = []
         discord = self._discord_enabled()
         for participant_player, participant in recorded:
-            day_number, over_quota, outside = self._quota_position(
-                session, participant_player, participant, challenge, ctx
-            )
+            race_flag = race_flags.get((participant_player.id, participant.match_id)) if race_flags is not None else None
+            if race_flags is not None:
+                # Course : le quota est par duo et par étape (drapeaux), pas par joueur et par jour
+                day_number, over_quota, outside = None, False, False
+            else:
+                day_number, over_quota, outside = self._quota_position(
+                    session, participant_player, participant, challenge, ctx
+                )
             self._publish_match(
-                participant_player, participant, day_number=day_number, over_quota=over_quota, outside_window=outside
+                participant_player,
+                participant,
+                day_number=day_number,
+                over_quota=over_quota,
+                outside_window=outside,
+                race=race_flag,
             )
             if not discord or participant.is_remake or ctx.now - _game_end(participant) > NOTIFY_MAX_AGE:
                 continue
@@ -908,6 +928,7 @@ class Poller:
                     day_number=day_number,
                     over_quota=over_quota,
                     outside_window=outside,
+                    race=race_flag,
                 )
             )
         # Un message par joueur, ou un seul pour les deux joueurs d'un duo dans la même partie
@@ -918,13 +939,30 @@ class Poller:
             # Le double LP figure sur la carte du résultat : pas de second message
             self._mark_double_lp_announced(
                 session,
-                [n.participant for n in group if lp_bonus(n.participant) and not (n.over_quota or n.outside_window)],
+                [n.participant for n in group if lp_bonus(n.participant) and n.counts],
             )
         # Double LP repéré après l'annonce du résultat (LP connus plus tard, ou jugé quand le joueur a
         # eu assez de victoires pour comparer) : un message récapitulatif, quel que soit l'âge de la partie
         await self._announce_double_lps(
             session, [n for n in counted_doubles if n.participant.double_lp_announced_at is None]
         )
+
+    def _race_flags(
+        self, session: Session, challenge: Challenge | None, participants: list[MatchParticipant]
+    ) -> dict[tuple[int, str], dict[str, Any]] | None:
+        """Format « course » : drapeaux de chaque participation (compte, sinon pourquoi). None en
+        format classique, ou si le calcul échoue (on retombe alors sur les règles classiques)."""
+        if challenge is None or not race_engine.is_race(challenge):
+            return None
+        if not participants:
+            return {}
+        try:
+            state = race_engine.load_race(session, challenge, now=_utcnow())
+            players = {p.id: p for p in session.exec(select(Player)).all() if p.id is not None}
+            return race_game_flags(state, participants, players, rows_by_match(session, participants))
+        except Exception:  # noqa: BLE001 — jamais bloquant pour le suivi des parties
+            log.warning("Course : impossible de savoir si les parties comptent", exc_info=True)
+            return None
 
     def _publish_double_lp(self, player: Player, participant: MatchParticipant) -> None:
         self.bus.publish(
@@ -970,6 +1008,7 @@ class Poller:
         day_number: int | None,
         over_quota: bool,
         outside_window: bool,
+        race: dict[str, Any] | None = None,
     ) -> MatchNotice:
         """Tout ce qu'il faut pour annoncer une partie : rang actuel, stats du match, quota du jour."""
         snapshot = last_snapshot(session, player.id, _queue_of(participant.queue)) if player.id is not None else None
@@ -991,6 +1030,7 @@ class Poller:
             day_limit=self._day_limit(session, player, participant, challenge, ctx) if day_number else None,
             over_quota=over_quota,
             outside_window=outside_window,
+            race=race,
         )
 
     def _day_limit(
@@ -1200,6 +1240,7 @@ class Poller:
         day_number: int | None = None,
         over_quota: bool = False,
         outside_window: bool = False,
+        race: dict[str, Any] | None = None,
     ) -> None:
         self.bus.publish(
             "match_recorded",
@@ -1226,6 +1267,8 @@ class Poller:
                 "day_game_number": day_number,
                 "over_quota": over_quota,
                 "outside_window": outside_window,
+                # Format « course » : compte pour la course, et sinon pourquoi (None en classique)
+                "race": race,
             },
         )
 

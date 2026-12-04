@@ -178,6 +178,31 @@ def stage_status(stage: Stage, now: datetime) -> str:
     return FINAL
 
 
+def close_stages_at(session: Session, challenge: Challenge) -> int:
+    """Challenge terminé avant la fin prévue (« Terminer ») : les étapes s'arrêtent à `end_at`.
+
+    L'étape en cours finit à cette heure ; une étape pas encore commencée perd ses dates (elle
+    n'aura pas lieu). Ne fait rien en format classique. Renvoie le nombre d'étapes modifiées
+    (sans commit).
+    """
+    end = as_utc(challenge.end_at)
+    if end is None or not is_race(challenge):
+        return 0
+    changed = 0
+    for stage in load_stages(session):
+        start, stop = as_utc(stage.starts_at), as_utc(stage.ends_at)
+        if start is None or stop is None or stop <= end:
+            continue
+        if start >= end:
+            stage.starts_at = None
+            stage.ends_at = None
+        else:
+            stage.ends_at = end
+        session.add(stage)
+        changed += 1
+    return changed
+
+
 def live_stage(stages: Sequence[Stage], now: datetime) -> Stage | None:
     """Étape en cours (`[starts_at, ends_at)` contient `now`)."""
     return next((s for s in stages if stage_status(s, now) == LIVE), None)
@@ -732,7 +757,8 @@ def _standings(teams: Mapping[int, RaceTeam], outcomes: Sequence[StageOutcome]) 
         standing = Standing(team=team, provisional=provisional)
         for outcome in outcomes:
             result = outcome.result(team_id) if outcome.started else None
-            standing.per_stage.append(result.points if result is not None else None)
+            # None : étape pas commencée, ou duo qui n'y a pas joué (« pas joué » ≠ 0 point marqué)
+            standing.per_stage.append(result.points if result is not None and result.played else None)
             if result is None:
                 continue
             standing.points += result.points
@@ -1029,6 +1055,7 @@ def race_config(challenge: Challenge, stages: Sequence[Stage]) -> dict[str, Any]
         "monument_points": int(challenge.monument_points or 0),
         "games_per_day": int(challenge.games_per_day or 0),
         "duo_rank_check": bool(challenge.duo_rank_check),
+        "max_tier_gap": int(get_settings().duo_max_tier_gap),
         "stages": [stage_admin_view(s) for s in sorted(stages, key=lambda s: s.number)],
         "missions": missions.catalogue(),
         "monuments": monuments.catalogue(),

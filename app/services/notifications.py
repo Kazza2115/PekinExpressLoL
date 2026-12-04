@@ -225,10 +225,13 @@ def format_match_recorded(
     over_quota: bool = False,
     day_number: int | None = None,
     outside_window: bool = False,
+    race: Mapping[str, Any] | None = None,
 ) -> str:
     """« ✅ **Mike** (Duo Rouge) gagne avec **Ahri** · 7/2/9 · +21 LP ».
 
     Partie au-delà du quota quotidien : « · ⛔ hors quota (11e partie du jour, ne compte pas) ».
+    Format « course » (`race` = drapeaux de `race_flags.race_game_flags`) : « · 🚫 ne compte pas
+    (partie en solo) » quand la partie ne compte pas pour la course.
     """
     icon, verb = ("✅", "gagne") if participant.win else ("❌", "perd")
     parts = [
@@ -241,7 +244,10 @@ def format_match_recorded(
     queue = getattr(participant.queue, "value", participant.queue)
     if queue == "FLEX":
         parts.append("Flex")
-    if outside_window:
+    if race is not None:
+        if not race.get("counted"):
+            parts.append(f"🚫 ne compte pas ({race.get('label') or 'hors course'})")
+    elif outside_window:
         parts.append("⏱ hors des heures du challenge (ne compte pas)")
     elif over_quota:
         rank = f"{day_number}e partie du jour, " if day_number else ""
@@ -409,6 +415,15 @@ class MatchNotice:
     day_limit: int | None = None  # parties comptées ce jour-là (joker compris)
     over_quota: bool = False
     outside_window: bool = False
+    # Format « course » : drapeaux de `race_flags.race_game_flags` (None en format classique)
+    race: dict[str, Any] | None = None
+
+    @property
+    def counts(self) -> bool:
+        """La partie compte (LP, stats, double LP retiré)."""
+        if self.race is not None:
+            return bool(self.race.get("counted"))
+        return not (self.over_quota or self.outside_window)
 
 
 def match_title(notice: MatchNotice) -> str:
@@ -442,13 +457,16 @@ def match_embed(notice: MatchNotice, *, settings: Settings | None = None) -> dic
         (" par abandon adverse 🏳️" if win else " par abandon 🏳️") if part.surrendered and not part.is_remake else ""
     )
     lines.append(f"{result} avec **{champion_label(part.champion_name)}**")
-    bonus = lp_bonus(part) if not (notice.over_quota or notice.outside_window) else 0
+    bonus = lp_bonus(part) if notice.counts else 0
     if bonus:
         lines.append(f"⚡ **Double LP** (Aegis of Valor) : {bonus} LP bonus retirés de ses LP nets du challenge.")
     multi = int(h.get("largest_multi_kill") or 0)
     if multi >= 3:
         lines.append(f"🔥 **{MULTI_KILL_LABELS[min(multi, 5)]} !**")
-    if notice.outside_window:
+    if notice.race is not None:
+        if not notice.race.get("counted"):
+            lines.append(f"🚫 **Ne compte pas pour la course** : {notice.race.get('detail') or notice.race.get('label')}")
+    elif notice.outside_window:
         lines.append("⏱ **Hors des heures du challenge** : cette partie ne compte pas.")
     elif notice.over_quota:
         rank = f"{_ordinal(notice.day_number)} partie du jour" if notice.day_number else "Partie"
@@ -482,7 +500,13 @@ def match_embed(notice: MatchNotice, *, settings: Settings | None = None) -> dic
         fields.append({"name": "Participation", "value": f"{round(float(kp))} %", "inline": True})
     if h.get("gold_diff_lane") is not None:
         fields.append({"name": "Écart d'or (voie)", "value": _signed(int(h["gold_diff_lane"])), "inline": True})
-    if notice.day_number:
+    if notice.race is not None:
+        if notice.race.get("counted") and notice.race.get("stage"):
+            index, limit = notice.race.get("index"), notice.race.get("limit")
+            rank = f" · {_ordinal(index)} partie du duo" + (f" / {limit}" if limit else "") if index else ""
+            fields.append({"name": "Étape", "value": f"{notice.race['stage']} · {notice.race.get('city') or ''}{rank}",
+                           "inline": True})
+    elif notice.day_number:
         limit = f" / {notice.day_limit}" if notice.day_limit else ""
         fields.append({"name": "Partie du jour", "value": f"{_ordinal(notice.day_number)}{limit}", "inline": True})
 
@@ -561,6 +585,7 @@ def build_match_message(
             over_quota=first.over_quota,
             day_number=first.day_number,
             outside_window=first.outside_window,
+            race=first.race,
         )
         content = content.replace(f"**{first.participant.champion_name}**", f"**{champion_label(first.participant.champion_name)}**")
         if gif:

@@ -1297,8 +1297,11 @@
       ? ' · hors des heures du challenge, ne compte pas'
       : (d.over_quota ? ` · hors quota${d.day_game_number ? ` (${d.day_game_number}e partie du jour)` : ''}, ne compte pas` : '');
     const ff = d.surrendered === true ? (win ? ' (abandon adverse)' : ' (abandon)') : '';
-    const msg = win ? `✅ ${who(d)} gagne${ff}${lpTxt}${quota}` : `❌ ${who(d)} perd${ff}${lpTxt}${quota}`;
-    const ignored = d.over_quota || d.outside_window;
+    // Course par étapes : la partie ne compte que jouée en duo, dans une étape, dans le quota
+    const race = d.race && typeof d.race === 'object' ? d.race : null;
+    const raceNote = race && !race.counted ? ` · ne compte pas (${race.label || 'hors course'})` : '';
+    const msg = win ? `✅ ${who(d)} gagne${ff}${lpTxt}${quota}${raceNote}` : `❌ ${who(d)} perd${ff}${lpTxt}${quota}${raceNote}`;
+    const ignored = d.over_quota || d.outside_window || (race && !race.counted);
     App.toast(`${msg}${champ ? ` (${champ})` : ''}`, { type: ignored ? 'warning' : (win ? 'success' : 'error'), timeout: ignored ? 10000 : 6000 });
     App.notify(msg, champ ? `Partie enregistrée — ${champ}` : 'Partie enregistrée', `match-${d.match_id || Date.now()}`);
   });

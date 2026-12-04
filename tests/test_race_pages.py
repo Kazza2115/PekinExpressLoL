@@ -80,9 +80,10 @@ def test_feed_says_why_a_game_does_not_count_in_race_format(client: TestClient, 
     counted = items[("Alice", "EUW1_1")]["race"]
     assert counted == {
         "counted": True, "stage": 1, "city": "Genève", "reason": None, "label": "Étape 1 · Genève",
-        "detail": "Partie en duo comptée pour la course (étape 1, Genève).",
+        "detail": "Partie en duo comptée pour la course (étape 1, Genève).", "index": 1, "limit": 2,
     }
     assert items[("Bob", "EUW1_2")]["race"]["counted"] is True
+    assert items[("Bob", "EUW1_2")]["race"]["index"] == 2  # 2e partie comptée du duo dans l'étape
     over = items[("Bob", "EUW1_3")]
     assert over["over_quota"] is True
     assert (over["race"]["reason"], over["race"]["label"], over["race"]["stage"]) == ("over_quota", "hors quota", 1)

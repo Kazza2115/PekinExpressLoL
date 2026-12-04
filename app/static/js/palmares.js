@@ -133,7 +133,7 @@
     const rows = teams.map((t) => {
       const cells = stages.map((s, i) => {
         const value = (t.per_stage || [])[i];
-        if (value === null || value === undefined) return '<td class="center pm-gen-none">—</td>';
+        if (value === null || value === undefined) return `<td class="center pm-gen-none"${s.status === 'final' || s.status === 'provisional' || s.status === 'live' ? ' title="Pas joué"' : ''}>—</td>`;
         const won = s.winner && s.winner.team_id === t.team_id;
         const conquered = ((monuments[s.number] || {}).conquered || []).some((c) => c.team_id === t.team_id);
         const cls = [won ? 'is-won' : '', s.status === 'final' ? '' : 'is-provisional'].filter(Boolean).join(' ');

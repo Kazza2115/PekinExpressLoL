@@ -598,7 +598,10 @@
     const rows = standings.map((t) => {
       const cells = stages.map((s, i) => {
         const v = (t.per_stage || [])[i];
-        if (v === null || v === undefined) return '<td class="center rs-cell is-empty">—</td>';
+        if (v === null || v === undefined) {
+          const started = s.status === 'live' || s.status === 'provisional' || s.status === 'final';
+          return `<td class="center rs-cell is-empty"${started ? ' title="Pas joué : aucune partie comptée dans cette étape"' : ''}>—</td>`;
+        }
         const prov = s.status === 'live' || s.status === 'provisional';
         const win = winners[i] === t.team_id;
         const star = conquerors[i].indexOf(t.team_id) >= 0 ? `<span class="rs-star" title="${esc(s.landmark || 'Monument')} conquis : +${esc(String((s.monument && s.monument.points) || (race.points && race.points.monument) || 0))}">★</span>` : '';

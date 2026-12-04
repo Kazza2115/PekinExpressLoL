@@ -372,9 +372,9 @@ def test_overall_standings_sum_stages_and_tie_breaks(session: Session, three_duo
     standings = [(s.team.name, s.position, s.points, s.stages_won, s.lp, s.per_stage) for s in state.standings]
     # Égalité Rouge / Bleu (17 pts, 1 étape gagnée chacun) : LP d'étape (Bleu 120 > Rouge 62)
     assert standings == [
-        ("Duo Bleu", 1, 17, 1, 120, [7, 10, 0]),
-        ("Duo Rouge", 2, 17, 1, 62, [10, 7, 0]),
-        ("Duo Vert", 3, 10, 1, 10, [0, 0, 10]),
+        ("Duo Bleu", 1, 17, 1, 120, [7, 10, None]),  # None : pas joué
+        ("Duo Rouge", 2, 17, 1, 62, [10, 7, None]),
+        ("Duo Vert", 3, 10, 1, 10, [None, None, 10]),
     ]
     assert all(s.provisional is False for s in state.standings)
 
@@ -394,7 +394,7 @@ def test_unstarted_stages_have_no_results_and_are_null_in_standings(session: Ses
     assert [o.status for o in state.stages] == [race.FINAL, race.LIVE, race.UPCOMING]
     assert state.stage(3).results == []
     standing = state.standing(rouge[0].id)
-    assert standing.per_stage == [10, 0, None] and standing.provisional is True
+    assert standing.per_stage == [10, None, None] and standing.provisional is True
     assert state.current.number == 2 and state.next.number == 3 and state.focus.number == 2
 
 
@@ -455,8 +455,8 @@ def test_realistic_three_evening_race(session: Session, three_duos):
     general = [(s.team.name, s.points, s.per_stage) for s in state.standings]
     assert general == [
         ("Duo Bleu", 40, [10, 20, 10]),
-        ("Duo Rouge", 12, [7, 5, 0]),
-        ("Duo Vert", 10, [0, 10, 0]),
+        ("Duo Rouge", 12, [7, 5, None]),
+        ("Duo Vert", 10, [None, 10, None]),
     ]
     assert state.standings[0].provisional is True
 

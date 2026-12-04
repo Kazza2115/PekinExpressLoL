@@ -74,7 +74,7 @@
   </main>
 
   <footer class="footer">
-    <span>{{ challenge.name }} · un week-end, 4 duos, {{ games_per_day }} games par jour.</span>
+    {% if challenge.format == 'race' %}<span>{{ challenge.name }} · la course par étapes, toujours en duo, {{ games_per_day }} parties par duo et par étape.</span>{% else %}<span>{{ challenge.name }} · en duo, {{ games_per_day }} games par jour.</span>{% endif %}
     <span class="footer-version" title="Version du site installée">version {{ site_version }}</span>
   </footer>
 

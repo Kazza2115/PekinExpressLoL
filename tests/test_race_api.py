@@ -236,7 +236,7 @@ def test_public_race_view(client: TestClient, live_race: dict):
     assert s3["results"] == [] and s3["monument"]["progress"] == {}
     standings = data["standings"]
     assert [(s["name"], s["points"], s["per_stage"], s["provisional"]) for s in standings] == [
-        ("Duo Bleu", 20, [20, 0, None], True), ("Duo Rouge", 17, [7, 10, None], True), ("Duo Vert", 7, [0, 7, None], True)]
+        ("Duo Bleu", 20, [20, None, None], True), ("Duo Rouge", 17, [7, 10, None], True), ("Duo Vert", 7, [None, 7, None], True)]
     assert [p["display_name"] for p in standings[0]["players"]] == ["Chloé", "David"]
     assert set(standings[0]["players"][0]) == {"player_id", "display_name", "icon_url"}
 
