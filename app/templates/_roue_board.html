@@ -1,0 +1,88 @@
+{#- La roue des duos (roue animée, duos formés, ordre, révélation, panneau organisateur) : partagée
+    par la page /roue et l'accueil (présentation de la course). Piloté par /static/js/roue.js (ids roue-*). -#}
+<div class="roue-layout">
+  <section class="card roue-stage" aria-labelledby="roue-chooser-name">
+    <div class="roue-chooser" id="roue-chooser">
+      <span class="roue-chooser-name" id="roue-chooser-name">La roue attend l'organisateur</span>
+    </div>
+    <div class="roue-wheel-wrap" id="roue-wheel-wrap">
+      <svg class="roue-svg" id="roue-svg" viewBox="-120 -120 240 240" role="img" aria-labelledby="roue-svg-title">
+        <title id="roue-svg-title">Roue des partenaires possibles</title>
+        <circle class="roue-rim" r="112"></circle>
+        <g class="roue-rotor" id="roue-rotor"></g>
+        <circle class="roue-hub" r="16"></circle>
+        <text class="roue-hub-text" y="5" text-anchor="middle">🎡</text>
+      </svg>
+      <span class="roue-pointer" aria-hidden="true"></span>
+    </div>
+    <div class="roue-result" id="roue-result" aria-live="polite"></div>
+    <div class="roue-stage-controls stack" id="roue-stage-controls" aria-label="Commandes de l'organisateur" hidden>
+      <div class="btn-row roue-controls">
+        <button type="button" class="btn btn-primary" id="roue-btn-start">🎡 Lancer la roue</button>
+        <button type="button" class="btn btn-primary" id="roue-btn-spin">Tourner</button>
+        <button type="button" class="btn" id="roue-btn-finish">✅ Valider les duos</button>
+        <button type="button" class="btn btn-danger" id="roue-btn-cancel">Annuler</button>
+      </div>
+      <div class="notice" id="roue-org-notice" hidden></div>
+    </div>
+    <div class="roue-legend help" id="roue-legend">
+      Chaque part de la roue est un partenaire possible : seuls ceux qui laissent tout le monde
+      avec un duo valable y figurent. Une préférence agrandit un peu la part (× 1,3, × 1,6 si
+      elle est réciproque). Qui voulait qui ? Réponse une fois les duos validés.
+    </div>
+  </section>
+
+  <aside class="roue-side">
+    <section class="card">
+      <div class="section-head">
+        <span class="section-label">Duos formés</span>
+        <span class="chip tnum" id="roue-progress">—</span>
+      </div>
+      <ol class="roue-pairs" id="roue-pairs"></ol>
+    </section>
+    <section class="card">
+      <span class="section-label">Ordre de passage</span>
+      <ol class="roue-order" id="roue-order"></ol>
+    </section>
+  </aside>
+</div>
+
+<section class="section roue-reveal-section" id="roue-reveal-section" hidden>
+  <div class="section-head">
+    <span class="section-label">💌 Qui voulait qui ?</span>
+    <span class="muted" id="roue-reveal-summary"></span>
+  </div>
+  <ul class="roue-reveal" id="roue-reveal"></ul>
+  <p class="help mt-sm">Les bans, eux, restent secrets 🤫</p>
+</section>
+
+<section class="section card roue-org" id="roue-org" aria-labelledby="roue-org-title">
+  <div class="section-head">
+    <h2 id="roue-org-title">Organisateur</h2>
+    <button type="button" class="btn btn-ghost btn-sm" id="roue-logout" hidden>Se déconnecter</button>
+  </div>
+
+  <form id="roue-gate" class="roue-gate" autocomplete="off">
+    <div class="field">
+      <label for="roue-pw">Mot de passe organisateur</label>
+      <input id="roue-pw" type="password" name="password" autocomplete="current-password" required>
+      <div class="help">Le même que pour la page Admin. Les spectateurs voient la roue sans lui.</div>
+    </div>
+    <div class="form-error" id="roue-gate-error"></div>
+    <button type="submit" class="btn btn-primary" id="roue-gate-submit">Se connecter</button>
+  </form>
+
+  <div id="roue-org-panel" class="stack" hidden>
+
+    <div>
+      <div class="section-head">
+        <span class="section-label">Bans et préférences</span>
+        <span class="muted" id="roue-draft-rules"></span>
+      </div>
+      <p class="help">Pour chaque joueur : <strong>1 ban</strong> (jamais ensemble, dans un sens comme dans l'autre)
+        et <strong>1 préférence</strong> (un petit bonus sur la roue). Les bans ne sont jamais révélés ;
+        les préférences le sont à la fin. Enregistré à chaque changement.</p>
+      <div class="roue-draft" id="roue-draft" role="table" aria-label="Bans et préférences"></div>
+    </div>
+  </div>
+</section>
