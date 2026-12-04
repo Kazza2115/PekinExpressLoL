@@ -159,6 +159,23 @@ def player_page(
     return _render(request, "player.html", ctx)
 
 
+@router.get("/regles", response_class=HTMLResponse, include_in_schema=False)
+def rules_page(request: Request, session: Session = Depends(get_session)) -> Response:
+    """Règles de la course par étapes (présentation), alimentées par `/api/race` ; les catalogues
+    des missions et des monuments sont intégrés à la page (aussi lisible en format « classic »)."""
+    from app.services import missions, monuments, race  # import local : page seulement
+
+    catalogue = {
+        "missions": missions.catalogue(),
+        "monuments": monuments.catalogue(),
+        "default_start": race.DEFAULT_START,
+        "default_end": race.DEFAULT_END,
+        "default_stage_count": race.DEFAULT_STAGE_COUNT,
+        "provisional_minutes": int(race.PROVISIONAL_DELAY.total_seconds() // 60),
+    }
+    return _render(request, "regles.html", _context(request, "regles", session, race_catalogue=catalogue))
+
+
 @router.get("/roue", response_class=HTMLResponse, include_in_schema=False)
 def wheel_page(request: Request, session: Session = Depends(get_session)) -> Response:
     """La roue des duos : animation publique, révélation, panneau de l'organisateur."""

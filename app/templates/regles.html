@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Règles · {{ challenge.name }}{% endblock %}
+
+{% block content %}
+<div class="rg" id="regles-root" aria-live="polite">
+  <section class="rg-hero">
+    <span class="rg-kicker">{{ challenge.name }} · la course par étapes</span>
+    <h1 class="rg-title">Les règles de la course</h1>
+    <p class="rg-lead">Chargement…</p>
+  </section>
+  <div class="card skeleton" style="min-height:320px"></div>
+</div>
+<script type="application/json" id="regles-catalogue">{{ race_catalogue | tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/race-ui.js?v={{ asset_v }}"></script>
+<script src="/static/js/regles.js?v={{ asset_v }}"></script>
+{% endblock %}

@@ -9,6 +9,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/css/app.css?v={{ asset_v }}">
   <link rel="stylesheet" href="/static/css/scoreboard.css?v={{ asset_v }}">
+  <link rel="stylesheet" href="/static/css/race.css?v={{ asset_v }}">
   {% block head %}{% endblock %}
 </head>
 <body data-page="{{ page }}"
@@ -33,8 +34,21 @@
         <a href="/dashboard" {% if page in ('dashboard', 'player') %}class="active" aria-current="page"{% endif %}>Classement</a>
         <a href="/rankings" {% if page == 'rankings' %}class="active" aria-current="page"{% endif %}>Rangs</a>
         <a href="/palmares" {% if page == 'palmares' %}class="active" aria-current="page"{% endif %}>Palmarès</a>
+        <a href="/regles" {% if page == 'regles' %}class="active" aria-current="page"{% endif %}>Règles</a>
+        <a href="/roue" {% if page == 'roue' %}class="active" aria-current="page"{% endif %}>Roue</a>
         <a href="/admin" {% if page == 'admin' %}class="active" aria-current="page"{% endif %}>Admin</a>
       </nav>
+      <script>
+        /* Petits écrans : la barre de liens défile ; la page courante y reste visible. */
+        (function () {
+          var links = document.querySelector('.nav-links');
+          var active = links && links.querySelector('a.active');
+          if (!active || links.scrollWidth <= links.clientWidth) return;
+          var box = links.getBoundingClientRect(), item = active.getBoundingClientRect();
+          if (item.left >= box.left && item.right <= box.right) return;
+          links.scrollLeft += (item.left - box.left) - (box.width - item.width) / 2;
+        })();
+      </script>
 
       <div class="nav-right">
         {% if demo_mode %}<span class="pill pill-demo" title="Données simulées : aucun appel à l'API Riot"><span class="pill-demo-prefix">MODE </span>DÉMO</span>{% endif %}

@@ -1,11 +1,14 @@
-/* Accueil : inscription, liaison des comptes, grille des 8 places, duos. */
+/* Accueil : inscription, liaison des comptes, grille des 8 places, duos. Format « race » : bandeau de
+   la course (étape en cours ou à venir, compte à rebours, liens vers les règles et le classement). */
 (function () {
   'use strict';
   const { $, $$, api, toast, escapeHtml: esc, avatar } = window.App;
   const App = window.App;
 
   const MAX_PLAYERS = 8;
+  const RaceUI = window.RaceUI || null;
   let state = null;
+  let race = null; // GET /api/race (format « race » seulement)
   let loading = false;
 
   const els = {
@@ -26,6 +29,7 @@
     playersHint: $('#players-hint'),
     side: $('#home-side'),
     root: $('#home-root'),
+    raceBanner: $('#race-banner'),
   };
 
   /* ------------------------------------------------------------------ */
@@ -168,12 +172,91 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Bandeau de la course (format « race »)                               */
+  /* ------------------------------------------------------------------ */
+  const isRace = () => !!(RaceUI && state && state.challenge && state.challenge.format === 'race');
+
+  async function loadRace() {
+    if (!isRace()) { race = null; renderRaceBanner(); return; }
+    try {
+      race = await api('/api/race');
+    } catch (e) {
+      console.warn('Course indisponible', e);
+    }
+    renderRaceBanner();
+  }
+
+  function renderRaceBanner() {
+    const el = els.raceBanner;
+    if (!el) return;
+    if (!race || race.format !== 'race' || !RaceUI) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    const stages = race.stages || [];
+    const actions = `<div class="race-banner-actions">
+        <a class="btn btn-primary" href="/dashboard">${race.current_stage ? 'Suivre l’étape en direct' : 'Le classement'} →</a>
+        <a class="btn" href="/regles">📜 Les règles</a>
+      </div>`;
+    const current = RaceUI.stageByNumber(race, race.current_stage);
+    const next = RaceUI.stageByNumber(race, race.next_stage);
+    const stage = current || next;
+    el.classList.toggle('is-live', !!(current && current.status === 'live'));
+    if (!stages.length || !stage) {
+      const finished = stages.length && stages.every((s) => s.status === 'final');
+      const leader = (race.standings || [])[0];
+      const unplanned = stages.length && stages.every((s) => s.status === 'unplanned');
+      el.innerHTML = `<span class="race-banner-icon">${RaceUI.icon(finished ? 'flag' : 'route', { size: 30 })}</span>
+        <div class="race-banner-main">
+          <span class="race-kicker">${finished ? 'Course terminée' : 'La course par étapes'}</span>
+          <h2 class="race-banner-title">${stages.length ? `${esc(stages[0].city)} → ${esc(stages[stages.length - 1].city)}` : 'La route se prépare'}</h2>
+          <div class="race-banner-sub">${finished && leader ? `<span>🏆 <strong>${esc(leader.name)}</strong> termine en tête avec ${esc(String(leader.points))} points</span>` : unplanned || !stages.length ? '<span>Les dates des étapes ne sont pas encore fixées : lis les règles en attendant.</span>' : `<span>${stages.length} étapes · toujours en duo</span>`}</div>
+        </div>
+        ${finished ? '<div class="race-banner-actions"><a class="btn btn-primary" href="/palmares">🏆 Le palmarès</a><a class="btn" href="/dashboard">Le classement</a></div>' : actions}
+        ${RaceUI.routeSteps(race)}`;
+      return;
+    }
+    const live = stage.status === 'live';
+    const kicker = live ? `Étape en cours · ${stage.number}/${stages.length}`
+      : stage.status === 'provisional' ? `Étape terminée · ${stage.number}/${stages.length}` : `Prochaine étape · ${stage.number}/${stages.length}`;
+    let when;
+    if (live) when = `<span>Arrivée ${RaceUI.hourLabel(stage.ends_at) === 'minuit' ? 'à minuit' : `à ${esc(RaceUI.hourLabel(stage.ends_at))}`} · encore <strong>${countdownHtml(stage.ends_at)}</strong></span>`;
+    else if (stage.status === 'provisional') when = `<span>Résultats définitifs dans <strong>${countdownHtml(stage.provisional_until)}</strong>${next ? ` · prochaine étape : ${esc(next.city)} ${esc(RaceUI.whenLabel(next.starts_at))}` : ''}</span>`;
+    else when = `<span>Départ ${esc(RaceUI.whenLabel(stage.starts_at))} · dans <strong>${countdownHtml(stage.starts_at)}</strong></span>`;
+    const mission = stage.mission ? `<span>✉️ Mission : <strong>${esc(stage.mission.title)}</strong></span>` : '<span>✉️ Mission révélée au départ</span>';
+    const conquered = RaceUI.conquerors(stage);
+    const monument = stage.monument
+      ? `<span title="${esc(stage.monument.rule)}">🏛️ ${esc(stage.monument.title)}${conquered.length ? ` · conquis par <strong>${esc(conquered.map((c) => c.name).join(' & '))}</strong>` : ''}</span>`
+      : '';
+    const leader = (race.standings || [])[0];
+    const lead = leader && leader.points > 0 ? `<span>En tête : <strong>${esc(leader.name)}</strong> · ${esc(String(leader.points))} pts</span>` : '';
+    const progress = live
+      ? `<div class="race-progress" role="img" aria-label="Étape en cours"><span data-race-progress-from="${Date.parse(stage.starts_at)}" data-race-progress-to="${Date.parse(stage.ends_at)}" style="width:0%"></span></div>`
+      : '';
+    el.innerHTML = `<span class="race-banner-icon">${RaceUI.landmarkIcon(stage.monument && stage.monument.key, { size: 40, stroke: 2.6 })}</span>
+      <div class="race-banner-main">
+        <span class="race-kicker" style="${live ? 'color:var(--green)' : ''}">${esc(kicker)}</span>
+        <h2 class="race-banner-title">${esc(stage.city)}${stage.landmark ? ` · ${esc(stage.landmark)}` : ''}</h2>
+        <div class="race-banner-sub">${when}${mission}${monument}${lead}</div>
+      </div>
+      ${actions}
+      ${progress}
+      ${RaceUI.routeSteps(race)}`;
+    RaceUI.tick(el);
+  }
+
+  function countdownHtml(iso) {
+    const t = Date.parse(iso || '');
+    if (isNaN(t)) return '—';
+    return `<span class="race-countdown tnum" data-race-until="${t}">${esc(RaceUI.durationLabel(t - Date.now()))}</span>`;
+  }
+
+  /* ------------------------------------------------------------------ */
   async function load() {
     if (loading) return;
     loading = true;
     try {
       state = await api('/api/state');
       render();
+      loadRace();
     } catch (e) {
       if (!state) {
         els.slots.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="empty-icon">⚠️</div><div class="empty-title">Impossible de charger les joueurs</div>${esc(e.message)}<br><button type="button" class="btn mt-sm" onclick="location.reload()">Réessayer</button></div>`;
@@ -279,7 +362,12 @@
     challenge_reset: reload,
     teams_changed: reload,
     rank_changed: reload,
+    race_updated: reload,
+    stage_started: reload,
+    stage_finished: reload,
+    monument_conquered: reload,
   });
+  if (RaceUI) RaceUI.startClock(() => race, reload);
   setInterval(() => { if (!document.hidden) load(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
   load();

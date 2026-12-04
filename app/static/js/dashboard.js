@@ -1,4 +1,6 @@
-/* Classement : duos, tableau joueurs, graphe LP, feed, panneau live. SSE + fallback 60 s. */
+/* Classement : duos, tableau joueurs, graphe LP, feed, panneau live. SSE + fallback 60 s.
+   Format « race » : en haut, la course (carte de la route, étape en cours ou à venir, classement
+   général par points, barème) rendue par `RaceUI` (race-ui.js) depuis `/api/race`. */
 (function () {
   'use strict';
   const App = window.App;
@@ -23,7 +25,17 @@
     chartHint: $('#chart-hint'),
     chartCanvas: $('#lp-chart'),
     topRanks: $('#top-ranks-list'),
+    raceTop: $('#race-top'),
+    raceMap: $('#race-map'),
+    raceSteps: $('#race-steps'),
+    raceStage: $('#race-stage'),
+    raceStandings: $('#race-standings'),
+    raceLegend: $('#race-legend'),
+    racePoints: $('#race-points'),
+    raceRouteHint: $('#race-route-hint'),
+    teamsHead: $('#teams-head'),
   };
+  const RaceUI = window.RaceUI || null;
 
   let leaderboard = null;
   let history = null;
@@ -34,6 +46,15 @@
   let lastUpdated = null;
   let chart = null;
   let gamesPerDay = App.gamesPerDay;
+  let race = null; // GET /api/race (format « race » seulement)
+  let raceFormatUsed = null; // format pour lequel la course a été chargée
+  const initialFormat = document.body.dataset.format || 'classic';
+
+  /* Format du challenge : celui du classement chargé, sinon celui de la page (gabarit). */
+  function currentFormat() {
+    return (leaderboard && leaderboard.challenge && leaderboard.challenge.format) || initialFormat;
+  }
+  const isRace = () => currentFormat() === 'race' && !!RaceUI;
 
   /* ------------------------------------------------------------------ */
   /* Chargement                                                           */
@@ -44,6 +65,15 @@
     renderHeader();
     renderTeams();
     renderPlayers();
+    // Format changé (Admin → Course) : la course suit
+    if (currentFormat() !== raceFormatUsed) loadRace().catch((e) => console.warn(e));
+  }
+  async function loadRace() {
+    const format = currentFormat();
+    raceFormatUsed = format;
+    race = format === 'race' && RaceUI ? await api('/api/race') : null;
+    renderRace();
+    if (leaderboard) renderHeader();
   }
   async function loadHistory() {
     history = await api('/api/lp-history');
@@ -66,7 +96,7 @@
   }
 
   async function loadAll() {
-    const results = await Promise.allSettled([loadLeaderboard(), loadHistory(), loadFeed(), loadLive(), loadRanks()]);
+    const results = await Promise.allSettled([loadLeaderboard(), loadRace(), loadHistory(), loadFeed(), loadLive(), loadRanks()]);
     const failed = results.filter((r) => r.status === 'rejected');
     if (failed.length) {
       els.updated.classList.add('is-offline');
@@ -90,7 +120,9 @@
     const c = leaderboard.challenge || {};
     els.name.textContent = c.name || 'Pékin Express LoL';
     els.status.innerHTML = App.statusChip(c.status, c.start_at);
-    if (c.status === 'running' && c.end_at && Date.now() >= Date.parse(c.end_at)) {
+    if (isRace() && race && race.format === 'race') {
+      els.day.textContent = raceDayText();
+    } else if (c.status === 'running' && c.end_at && Date.now() >= Date.parse(c.end_at)) {
       els.day.textContent = 'Fin atteinte · classement en cours de finalisation';
     } else if (c.status === 'running' && c.start_at) {
       // Jours du calendrier de Paris (le quota de 10 parties repart à minuit, heure de Paris)
@@ -102,13 +134,53 @@
     } else {
       els.day.textContent = `Objectif ${gamesPerDay} games par jour et par joueur`;
     }
+    const rules = isRace() ? '<a class="btn" href="/regles">📜 Les règles</a>' : '';
     if (c.status === 'registration') {
-      els.actions.innerHTML = '<a class="btn" href="/">Inscriptions</a><a class="btn btn-primary" href="/duos">🤝 Voir les duos</a>';
+      els.actions.innerHTML = `${rules}<a class="btn" href="/">Inscriptions</a><a class="btn btn-primary" href="/duos">🤝 Voir les duos</a>`;
     } else if (c.status === 'drawn') {
-      els.actions.innerHTML = '<a class="btn" href="/duos">🤝 Voir les duos</a><a class="btn btn-primary" href="/admin" title="Réservé à l’organisateur">🚀 Démarrer le challenge</a>';
+      els.actions.innerHTML = `${rules}<a class="btn" href="/duos">🤝 Voir les duos</a><a class="btn btn-primary" href="/admin" title="Réservé à l’organisateur">🚀 Démarrer le challenge</a>`;
     } else {
-      els.actions.innerHTML = '<a class="btn" href="/duos">🤝 Voir les duos</a>';
+      els.actions.innerHTML = `${rules}<a class="btn" href="/duos">🤝 Voir les duos</a>`;
     }
+  }
+
+  /* Sous-titre en format « race » : étape en cours, sinon la prochaine, sinon la fin. */
+  function raceDayText() {
+    const stages = race.stages || [];
+    const quota = race.games_per_stage ? ` · ${race.games_per_stage} parties par duo et par étape` : '';
+    if (!stages.length) return 'Course par étapes · aucune étape planifiée';
+    const current = RaceUI.stageByNumber(race, race.current_stage);
+    if (current) {
+      return current.status === 'live'
+        ? `Étape ${current.number}/${stages.length} · ${current.city}${quota}`
+        : `Étape ${current.number}/${stages.length} · ${current.city} · résultats provisoires`;
+    }
+    const next = RaceUI.stageByNumber(race, race.next_stage);
+    if (next) return `Prochaine étape : ${next.city} · ${RaceUI.whenLabel(next.starts_at)}${quota}`;
+    if (stages.every((s) => s.status === 'final')) return `Course terminée · ${stages.length} étapes`;
+    return `Course par étapes · ${stages.length} étapes${quota}`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* La course (format « race »)                                          */
+  /* ------------------------------------------------------------------ */
+  function renderRace() {
+    const on = !!(race && race.format === 'race' && RaceUI);
+    if (els.raceTop) els.raceTop.hidden = !on;
+    if (els.teamsHead) els.teamsHead.hidden = !on;
+    if (!on || !els.raceTop) return;
+    const stages = race.stages || [];
+    const done = stages.filter(RaceUI.isDone).length;
+    els.raceRouteHint.textContent = stages.length ? `Étapes courues : ${done}/${stages.length}` : '';
+    els.raceMap.innerHTML = RaceUI.routeMap(race);
+    els.raceSteps.innerHTML = RaceUI.routeList(race) || '<div class="empty rs-empty"><div class="empty-title">Aucune étape</div>L’organisateur prépare la route dans <a href="/admin">Admin → Course</a>.</div>';
+    const focus = RaceUI.focusStage(race);
+    els.raceStage.innerHTML = focus
+      ? RaceUI.stageCard(race, focus)
+      : '<div class="empty rs-empty"><div class="empty-icon">🗺️</div><div class="empty-title">La route n’est pas encore tracée</div>Les étapes apparaîtront ici dès que l’organisateur les aura planifiées. <a href="/regles">Lire les règles →</a></div>';
+    els.raceStandings.innerHTML = RaceUI.standingsTable(race);
+    els.raceLegend.innerHTML = stages.length ? RaceUI.standingsLegend(race) : '';
+    els.racePoints.innerHTML = RaceUI.pointsBar(race);
   }
 
   function tickUpdated() {
@@ -136,7 +208,7 @@
           <div class="tp-rank rank" style="--rank-color:${esc(rankColor)}">${App.rankEmblem(p.rank_emblem_url, 'sm', App.tierName(p.tier))}${esc(p.rank_label || App.formatRank(p.tier, p.rank, p.lp))}</div></div>
         ${App.lpHtml(p.lp_net, 'tp-lp')}
       </div>
-      <div class="tp-today"><span>aujourd'hui ${today}/${limit}${p.games_today_over_quota ? ` · <span class="lp-neg" title="Parties au-delà du quota : elles ne comptent pas">+${p.games_today_over_quota} hors quota</span>` : ''}</span><div class="progress ${today >= limit ? 'done' : ''}"><span style="width:${pct}%"></span></div></div>
+      <div class="tp-today"><span>${isRace() ? 'étape' : "aujourd'hui"} ${today}/${limit}${p.games_today_over_quota ? ` · <span class="lp-neg" title="Parties au-delà du quota : elles ne comptent pas">+${p.games_today_over_quota} hors quota</span>` : ''}</span><div class="progress ${today >= limit ? 'done' : ''}"><span style="width:${pct}%"></span></div></div>
       ${p.live ? liveBadgeHtml(p.live, p.player_id) : ''}
     </div>`;
   }
@@ -148,12 +220,19 @@
       els.teamsGrid.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="empty-icon">🤝</div><div class="empty-title">Aucun duo pour l'instant</div>${status === 'running' || status === 'finished' ? 'Les duos apparaîtront ici.' : 'L\'organisateur compose les duos dans <a href="/admin#duos">Admin → Duos</a>.'}<br><a class="btn btn-primary" href="/duos">Voir les duos</a></div>`;
       return;
     }
+    const racing = isRace();
     els.teamsGrid.innerHTML = teams.map((t) => {
       const wr = App.formatPct(t.winrate);
+      const big = racing
+        ? `<div class="team-lp is-points" title="Points au classement général${t.race_provisional ? ' (provisoires)' : ''}">${esc(String(t.race_points || 0))}<small>pts</small></div>`
+        : `<div class="team-lp ${App.lpClass(t.lp_net)}">${esc(App.formatLp(t.lp_net).replace(' LP', ''))}<small>LP</small></div>`;
+      const record = racing
+        ? `<div class="team-record is-race"><span title="LP gagnés en duo sur les parties comptées">${App.lpHtml(t.lp_net)}</span><span><strong>${t.wins}</strong> V – <strong>${t.losses}</strong> D</span>${t.race_stages_won ? `<span><strong>${t.race_stages_won}</strong> ${t.race_stages_won > 1 ? 'étapes gagnées' : 'étape gagnée'}</span>` : ''}</div>`
+        : `<div class="team-record"><span><strong>${t.wins}</strong> V – <strong>${t.losses}</strong> D</span><span>${wr === '—' ? 'Pas de partie' : `<strong>${wr}</strong> winrate`}</span><span><strong>${t.games}</strong> ${t.games > 1 ? 'parties' : 'partie'}</span></div>`;
       return `<article class="card team-card is-link pos-${t.position}${t.live_count ? ' is-live' : ''}" style="--team-color:${esc(t.color)}" data-href="/duos#duo-${t.team_id}" tabindex="0" role="link" aria-label="${esc(t.name)} : voir les stats du duo">
         <div class="team-head"><span class="pos-badge pos-${t.position}">${t.position}</span><span class="team-name truncate">${esc(t.name)}</span>${t.live_count ? `<span class="badge-live" title="${t.live_count} en partie"><span class="dot"></span>${t.live_count}</span>` : ''}${t.joker_today ? `<span class="chip chip-gold team-joker" title="Joker actif aujourd'hui : ${gamesPerDay + (t.joker_extra_games || 0)} parties comptées">🃏</span>` : ''}<span class="team-more" aria-hidden="true" title="Voir le détail du duo">→</span></div>
-        <div class="team-lp ${App.lpClass(t.lp_net)}">${esc(App.formatLp(t.lp_net).replace(' LP', ''))}<small>LP</small></div>
-        <div class="team-record"><span><strong>${t.wins}</strong> V – <strong>${t.losses}</strong> D</span><span>${wr === '—' ? 'Pas de partie' : `<strong>${wr}</strong> winrate`}</span><span><strong>${t.games}</strong> ${t.games > 1 ? 'parties' : 'partie'}</span></div>
+        ${big}
+        ${record}
         <div class="team-players">${(t.players || []).map((p) => playerRowHtml(p, t.color)).join('')}</div>
       </article>`;
     }).join('');
@@ -195,6 +274,7 @@
       els.playersBody.innerHTML = '<tr><td colspan="9"><div class="empty" style="border:0"><div class="empty-title">Aucun joueur inscrit</div><a class="btn btn-primary" href="/">Inscrire les joueurs</a></div></td></tr>';
       return;
     }
+    const racing = isRace();
     els.playersBody.innerHTML = players.map((p, i) => {
       const team = teamOf(p.team_id);
       const color = team ? team.color : (p.rank_color || App.rankColor(p.tier));
@@ -204,7 +284,7 @@
         <td><div class="cell-player">${avatar({ name: p.display_name, src: p.icon_url, color, size: 'sm', className: p.live ? 'is-live' : '' })}<a href="/player/${p.player_id}">${esc(p.display_name)}</a>${p.top_champion ? App.champIcon({ name: p.top_champion, src: p.top_champion_icon_url, size: 'sm', title: `Champion favori : ${p.top_champion} · ${p.top_champion_games || 0} ${p.top_champion_games > 1 ? 'parties' : 'partie'}` }) : ''}${team ? `<span class="chip chip-team" style="--team-color:${esc(team.color)}" title="${esc(team.name)}"><span class="swatch"></span>${esc(team.name.replace(/^Duo\s+/i, ''))}</span>` : ''}${p.live ? App.liveBadgeHtml(p.live, { compact: true, playerId: p.player_id }) : ''}</div></td>
         <td><span class="cell-rank">${App.rankEmblem(p.rank_crest_url, 'sm', App.tierName(p.tier))}<span class="rank" style="--rank-color:${esc(p.rank_color || App.rankColor(p.tier))}">${esc(p.rank_label || App.formatRank(p.tier, p.rank, p.lp))}</span></span></td>
         <td class="num">${App.lpHtml(p.lp_net)}</td>
-        <td class="num">${p.games || 0}<span class="muted"> · ${p.games_today || 0}/${p.games_limit_today || p.games_limit || gamesPerDay} auj.</span></td>
+        <td class="num">${p.games || 0}<span class="muted"> · ${p.games_today || 0}/${p.games_limit_today || p.games_limit || gamesPerDay} ${racing ? 'étape' : 'auj.'}</span></td>
         <td class="num"><span class="lp-pos">${p.wins || 0}</span> – <span class="lp-neg">${p.losses || 0}</span></td>
         <td class="num">${App.formatPct(p.winrate)}</td>
         <td class="num">${p.avg_kda === null || p.avg_kda === undefined ? '—' : Number(p.avg_kda).toFixed(2)}</td>
@@ -359,16 +439,28 @@
       const ago = m.ago_s !== undefined && m.ago_s !== null ? App.timeAgoSeconds(m.ago_s) : App.timeAgo(m.game_start);
       const kda = `${m.kills}/${m.deaths}/${m.assists}`;
       const hasItems = Array.isArray(m.item_urls) && m.item_urls.some(Boolean);
+      const rc = m.race || null; // format « race » : la partie compte-t-elle pour la course ?
+      const stageTag = rc && rc.counted && rc.stage ? `<span class="feed-stage" title="${esc(rc.detail || '')}">🏁 Étape ${esc(String(rc.stage))}</span>` : '';
+      const lpCell = m.is_remake ? '<span class="chip">Remake</span>'
+        : rc && !rc.counted ? `<span class="chip feed-race-chip${rc.reason === 'over_quota' ? ' chip-red' : ''}" title="${esc(`${rc.detail || 'Ne compte pas pour la course.'} (${App.formatLp(m.lp_change)})`)}">${esc(capitalize(rc.label || 'ne compte pas'))}</span>`
+          : !rc && m.outside_window ? `<span class="chip" title="Partie terminée hors des heures du challenge : ne compte pas (${esc(App.formatLp(m.lp_change))})">Hors délai</span>`
+            : !rc && m.over_quota ? `<span class="chip chip-red" title="Au-delà des parties autorisées ce jour-là : ne compte pas (${esc(App.formatLp(m.lp_change))})">Hors quota</span>`
+              : `${App.lpHtml(m.lp_change)}${m.lp_bonus > 0 ? `<span class="chip chip-gold feed-double" title="Double LP (Aegis of Valor) : ${esc(String(m.lp_bonus))} LP bonus retirés des LP nets">⚡ x2</span>` : ''}`;
       return `<div class="feed-item ${m.is_remake ? 'is-remake' : ''}">
         ${App.champIcon({ name: m.champion_name || '?', src: m.champion_icon_url, size: 'md', level: m.champ_level, title: m.champion_name })}
         <div class="feed-main">
           <div class="feed-line"><a class="feed-name" href="/player/${m.player_id}">${esc(m.display_name)}</a>${m.team_color ? `<span class="swatch" style="--team-color:${esc(m.team_color)}"></span>` : ''}<span class="wl-pill ${m.is_remake ? 'remake' : m.win ? 'win' : 'loss'}">${m.is_remake ? 'R' : m.win ? 'V' : 'D'}</span></div>
-          <div class="feed-sub"><span>${esc(m.champion_name || '')}</span>${m.position ? App.posIcon(m.position_icon_url, m.position) : ''}<span class="tnum">${kda}</span><span>${App.formatDuration(m.game_duration)}</span>${m.surrendered && !m.is_remake ? (m.win ? '<span class="feed-ff is-win" title="L\'équipe adverse a abandonné : victoire, pas comptée comme abandon">🏳️ abandon adverse</span>' : '<span class="feed-ff" title="Son équipe a abandonné (/ff)">🏳️ abandon</span>') : ''}${m.queue && m.queue !== 'SOLO' ? `<span>${esc(App.queueLabel(m.queue))}</span>` : ''}</div>
+          <div class="feed-sub"><span>${esc(m.champion_name || '')}</span>${m.position ? App.posIcon(m.position_icon_url, m.position) : ''}<span class="tnum">${kda}</span><span>${App.formatDuration(m.game_duration)}</span>${m.surrendered && !m.is_remake ? (m.win ? '<span class="feed-ff is-win" title="L\'équipe adverse a abandonné : victoire, pas comptée comme abandon">🏳️ abandon adverse</span>' : '<span class="feed-ff" title="Son équipe a abandonné (/ff)">🏳️ abandon</span>') : ''}${m.queue && m.queue !== 'SOLO' ? `<span>${esc(App.queueLabel(m.queue))}</span>` : ''}${stageTag}</div>
           ${hasItems ? `<div class="feed-items">${App.itemRow(m.item_urls, { size: 'sm' })}</div>` : ''}
         </div>
-        <div class="feed-lp">${m.is_remake ? '<span class="chip">Remake</span>' : m.outside_window ? `<span class="chip" title="Partie terminée hors des heures du challenge : ne compte pas (${esc(App.formatLp(m.lp_change))})">Hors délai</span>` : (m.over_quota ? `<span class="chip chip-red" title="Au-delà des parties autorisées ce jour-là : ne compte pas (${esc(App.formatLp(m.lp_change))})">Hors quota</span>` : `${App.lpHtml(m.lp_change)}${m.lp_bonus > 0 ? `<span class="chip chip-gold feed-double" title="Double LP (Aegis of Valor) : ${esc(String(m.lp_bonus))} LP bonus retirés des LP nets">⚡ x2</span>` : ''}`)}<span class="ago">${esc(ago)}</span>${m.match_id ? `<button type="button" class="feed-detail" data-match="${esc(m.match_id)}" data-player="${m.player_id}" title="Tableau des scores de la partie (10 joueurs)">📊 Tableau</button>` : ''}</div>
+        <div class="feed-lp">${lpCell}<span class="ago">${esc(ago)}</span>${m.match_id ? `<button type="button" class="feed-detail" data-match="${esc(m.match_id)}" data-player="${m.player_id}" title="Tableau des scores de la partie (10 joueurs)">📊 Tableau</button>` : ''}</div>
       </div>`;
     }).join('');
+  }
+
+  function capitalize(text) {
+    const t = String(text || '');
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
   }
 
   /* ------------------------------------------------------------------ */
@@ -515,7 +607,8 @@
   /* Rafraîchissements                                                    */
   /* ------------------------------------------------------------------ */
   const safe = (fn) => () => fn().then(() => { lastUpdated = Date.now(); tickUpdated(); }).catch((e) => { els.updated.classList.add('is-offline'); els.updated.textContent = 'Hors ligne'; console.warn(e); });
-  const refreshScores = App.debounce(safe(() => Promise.all([loadLeaderboard(), loadHistory(), loadFeed(), loadRanks()])), 1000);
+  const refreshScores = App.debounce(safe(() => Promise.all([loadLeaderboard(), loadRace(), loadHistory(), loadFeed(), loadRanks()])), 1000);
+  const refreshRace = App.debounce(safe(() => Promise.all([loadLeaderboard(), loadRace(), loadFeed()])), 1000);
   const refreshLive = App.debounce(safe(() => Promise.all([loadLive(), loadLeaderboard()])), 1000);
   const refreshAll = App.debounce(safe(loadAll), 1000);
 
@@ -541,12 +634,18 @@
     player_linked: refreshAll,
     joker_used: refreshAll,
     joker_cancelled: refreshAll,
+    race_updated: refreshAll,
+    stage_started: refreshRace,
+    stage_finished: refreshRace,
+    monument_conquered: refreshRace,
   });
   document.addEventListener('pekin:connected', () => { if (leaderboard) refreshAll(); });
 
   setInterval(() => { if (!document.hidden) loadAll(); }, 60000);
   setInterval(() => { tickElapsed(); }, 1000);
   setInterval(tickUpdated, 5000);
+  // Compte à rebours de l'étape ; départ, arrivée ou résultats définitifs : la course se recharge
+  if (RaceUI) RaceUI.startClock(() => race, refreshRace);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
 
   loadAll();

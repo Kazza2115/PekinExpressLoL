@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Classement · {{ challenge.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/css/rankings.css?v={{ asset_v }}">{% endblock %}
+{% block body_attrs %}data-format="{{ challenge.format or 'classic' }}"{% endblock %}
 
 {% block content %}
 <div class="page-head">
@@ -15,12 +16,31 @@
   <div class="btn-row" id="dash-actions"></div>
 </div>
 
+<div class="race-top" id="race-top"{% if challenge.format != 'race' %} hidden{% endif %}>
+  <div class="race-row">
+    <section class="card race-route-card" aria-labelledby="race-route-title">
+      <div class="race-card-head"><h2 class="race-h2" id="race-route-title">La route</h2><span class="muted" id="race-route-hint"></span></div>
+      <div id="race-map"><div class="skeleton" style="min-height:420px"></div></div>
+      <div id="race-steps"></div>
+    </section>
+    <section class="card race-stage-card" id="race-stage">
+      <div class="skeleton" style="min-height:420px"></div>
+    </section>
+  </div>
+  <section class="card race-standings-card" aria-labelledby="race-standings-title">
+    <div class="race-card-head"><h2 class="race-h2" id="race-standings-title">Classement général · points</h2><span class="rs-legend" id="race-legend"></span></div>
+    <div id="race-standings"><div class="skeleton" style="min-height:200px"></div></div>
+  </section>
+  <section class="race-points" id="race-points" aria-label="Barème"></section>
+</div>
+
 <section class="section live-stage" style="margin-top:0" id="live-stage" hidden>
   <div class="section-head"><span class="section-label">🔴 En direct</span><span class="muted" id="live-stage-hint"></span></div>
   <div class="live-boards" id="live-boards"></div>
 </section>
 
 <section class="section" style="margin-top:0" id="teams-section">
+  <div class="section-head" id="teams-head"{% if challenge.format != 'race' %} hidden{% endif %}><span class="section-label">Les duos</span><span class="muted">Points au général · LP et parties comptées en duo</span></div>
   <div class="team-grid" id="teams-grid">
     <div class="card skeleton" style="min-height:220px"></div>
     <div class="card skeleton" style="min-height:220px"></div>
@@ -88,5 +108,6 @@
 {% block scripts %}
 <script src="/static/vendor/chart.umd.js?v={{ asset_v }}"></script>
 <script src="/static/js/rankings.js?v={{ asset_v }}"></script>
+<script src="/static/js/race-ui.js?v={{ asset_v }}"></script>
 <script src="/static/js/dashboard.js?v={{ asset_v }}"></script>
 {% endblock %}

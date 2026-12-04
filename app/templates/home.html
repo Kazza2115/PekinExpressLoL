@@ -4,7 +4,11 @@
 {% block content %}
 <section class="hero">
   <div>
+    {% if challenge.format == 'race' %}
+    <span class="section-label" title="Toujours en duo : au-delà de {{ games_per_day }} parties en duo dans une étape, une partie ne compte pas">La course par étapes · {{ games_per_day }} parties par duo et par étape</span>
+    {% else %}
     <span class="section-label" title="Au-delà de {{ games_per_day }} parties dans la journée, une partie ne compte pas">Un week-end, 4 duos, {{ games_per_day }} games par jour max</span>
+    {% endif %}
     <h1 id="hero-name">{{ challenge.name }}</h1>
     <div class="hero-meta">
       <span id="hero-status">{% if challenge.status == 'registration' %}<span class="chip chip-blue chip-lg">Inscriptions ouvertes</span>{% elif challenge.status == 'drawn' %}<span class="chip chip-gold chip-lg">Duos formés</span>{% elif challenge.status == 'running' %}<span class="chip chip-green chip-lg">Challenge en cours</span>{% else %}<span class="chip chip-lg">Terminé</span>{% endif %}</span>
@@ -13,6 +17,8 @@
   </div>
   <div class="hero-cta" id="hero-cta"></div>
 </section>
+
+<section class="card race-banner" id="race-banner"{% if challenge.format != 'race' %} hidden{% endif %}>{% if challenge.format == 'race' %}<div class="skeleton" style="min-height:96px;grid-column:1/-1"></div>{% endif %}</section>
 
 <div id="home-root" class="home-layout">
   <aside id="home-side" class="stack">
@@ -56,4 +62,7 @@
 </div>
 {% endblock %}
 
-{% block scripts %}<script src="/static/js/home.js?v={{ asset_v }}"></script>{% endblock %}
+{% block scripts %}
+<script src="/static/js/race-ui.js?v={{ asset_v }}"></script>
+<script src="/static/js/home.js?v={{ asset_v }}"></script>
+{% endblock %}
