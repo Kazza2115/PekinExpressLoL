@@ -165,6 +165,8 @@ class Settings:
     gif_fallback_win: tuple[str, ...] = ()
     gif_fallback_loss: tuple[str, ...] = ()
     gif_start: str = DEFAULT_START_GIF  # annonce « c'est parti » à l'heure du début ; vide = sans GIF
+    # Roue des duos : écart maximal de tiers Solo/Duo entre deux coéquipiers (Master+ = un seul tier)
+    duo_max_tier_gap: int = 1
     # Fuseau résolu une seule fois (`tz` est lu pour chaque joueur à chaque requête de stats)
     _tz: tzinfo | None = field(default=None, init=False, repr=False, compare=False)
     _tz_fallback: bool = field(default=False, init=False, repr=False, compare=False)
@@ -250,6 +252,7 @@ def _build_settings() -> Settings:
         gif_fallback_win=_env_gifs("DISCORD_GIF_WIN"),
         gif_fallback_loss=_env_gifs("DISCORD_GIF_LOSS"),
         gif_start=_env_start_gif(),
+        duo_max_tier_gap=max(0, _env_int("DUO_MAX_TIER_GAP", 1)),
     )
 
 

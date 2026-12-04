@@ -159,6 +159,12 @@ def player_page(
     return _render(request, "player.html", ctx)
 
 
+@router.get("/roue", response_class=HTMLResponse, include_in_schema=False)
+def wheel_page(request: Request, session: Session = Depends(get_session)) -> Response:
+    """La roue des duos : animation publique, révélation, panneau de l'organisateur."""
+    return _render(request, "roue.html", _context(request, "roue", session))
+
+
 @router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
 def admin(request: Request, session: Session = Depends(get_session)) -> Response:
     return _render(request, "admin.html", _context(request, "admin", session))
