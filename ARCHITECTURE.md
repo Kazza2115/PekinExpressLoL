@@ -41,6 +41,27 @@ httpx, Jinja2, JS vanilla, CSS maison (pas de Tailwind), Chart.js vendored.
 - « Avertir les joueurs quand un duo lance une partie » : événement `live_start` → SSE
   (toast + Notification navigateur) + webhook Discord optionnel.
 
+## v2 : la course par étapes et la roue des duos
+
+Spécification complète : `docs/v2-course.md`. `Challenge.format` = `classic` (v1) ou `race` (v2).
+
+- `services/race.py` : étapes (`Stage`), parties comptées (en duo, même côté, Solo/Duo, dans une
+  étape, dans le quota par duo et par étape, joker), résultats d'étape (place, mission, monument),
+  classement général par points, statut des étapes, `load_race` (une requête par table) et vues
+  `race_payload` / `team_payload` ; `close_stages_at` à la fin anticipée.
+- `services/missions.py` (catalogue des missions du soir, tirage sans répétition),
+  `services/monuments.py` (5 quêtes, seuils réglables, progression), `services/race_announce.py`
+  (départ, monument conquis, arrivée, appelé par le poller), `services/race_flags.py` (« compte
+  pour la course, sinon pourquoi » par partie : fil, fiche joueur, cartes Discord).
+- `api/leaderboard.py` : en format `race`, stats calculées sur les parties comptées et duos classés
+  par points ; `services/palmares.py` ajoute étapes et monuments.
+- `services/wheel.py` + `api/routes_wheel.py` : bans / préférences (`DraftChoice`), roue
+  (`WheelState`) pondérée qui ne bloque jamais (couplage parfait exact), compatibilité de rang,
+  révélation ; `services/draw.py` applique les mêmes règles au tirage instantané.
+- `api/routes_race.py` : `GET /api/race`, `GET /api/race/teams/{id}`, admin `/api/admin/race…`.
+- Front : `static/js/race-ui.js` + `static/css/race.css` (route, carte d'étape, classement par
+  points), pages `/regles`, `/roue`, sections Course / Roue de l'Admin, palmarès de la course.
+
 ## Fichiers déjà écrits (ne pas modifier sans raison)
 
 - `app/config.py` — `Settings` (`get_settings()`, `reload_settings()`). Champs :

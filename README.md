@@ -16,7 +16,44 @@ tout en temps réel grâce à l'API Riot. Le duo qui gagne le plus de LP l'empor
 
 ---
 
-## Le jeu en deux minutes
+## Édition 2 : la course par étapes (format « Course »)
+
+Depuis la v2, le challenge peut se jouer comme l'émission : **une course par étapes**, de ville
+en ville (par défaut Genève → Lyon → Paris → Bruxelles → Amsterdam). La règle en une phrase :
+**chaque soir est une étape ; le duo qui gagne le plus de LP pendant l'étape marque le plus de
+points ; à l'arrivée, le duo qui a le plus de points gagne.** La page **Règles** (`/regles`)
+explique tout aux joueurs, avec les vraies dates et les vrais réglages.
+
+- **Toujours en duo** : seules les parties classées Solo/Duo où les deux joueurs du duo sont
+  ensemble, dans la même équipe, comptent (ni LP, ni stats, ni mission pour une partie en solo).
+- **Points d'une étape** : la place au classement de l'étape (10 / 7 / 5 / 3 / 2 / 1, réglable),
+  **+3** pour chaque duo qui réussit la **mission du soir** (tirée au sort au départ, ou choisie),
+  **+10** pour le **premier** duo qui réussit la **quête du monument** de la ville (Jet d'eau,
+  Fourvière, Tour Eiffel, Atomium, Rijksmuseum : une quête très dure par ville). Un duo qui ne
+  joue pas l'étape ne marque rien.
+- **Quota** : un nombre de parties comptées **par duo et par étape** (réglable).
+- **Provisoire puis définitif** : une étape reste provisoire 30 min après sa fin (le temps que
+  Riot publie les dernières parties).
+- **Discord** : départ de chaque étape (ville, mission, monument), monument conquis, arrivée
+  (podium de l'étape, classement général), puis le palmarès à la fin.
+
+### Organiser une édition « Course », pas à pas
+
+1. **Admin → Réinitialiser** : choisis le format **Course par étapes** (l'édition précédente est
+   gardée dans le Palmarès).
+2. **Admin → Course** : planifie les étapes (date de la 1re, heures de début et de fin, nombre
+   d'étapes), puis ajuste au besoin chaque étape (ville, mission ou tirage au sort, quête du
+   monument et ses seuils) et le barème.
+3. Les joueurs s'inscrivent sur l'accueil (nombre pair, `MAX_PLAYERS` à augmenter si besoin).
+4. **La roue** (`/roue`) le jour des choix : saisis le ban et la préférence de chacun, puis lance
+   la roue en direct ; « Valider les duos » les crée et poste les duos et la révélation des
+   préférences sur Discord.
+5. **Admin → Démarrer** (avant la 1re étape) : la course suit ensuite les étapes toute seule.
+
+Le format **Classique** (la v1 ci-dessous : LP nets sur un week-end, quota par joueur et par
+jour) reste disponible au même endroit.
+
+## Le jeu en deux minutes (format Classique)
 
 - **8 joueurs**, inscrits sur la page d'accueil avec leur Riot ID (`Pseudo#TAG`).
 - L'organisateur compose les **4 duos** dans la page Admin (ou les tire au sort en un clic).
