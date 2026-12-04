@@ -144,7 +144,7 @@ def test_home_keeps_registration_open_while_the_api_accepts_it(status: str) -> N
     assert out["playersHint"] == PLAYERS_HINT_OPEN, out["playersHint"]
     # Le retardataire (inscrit sans compte) a son formulaire « Lier mon compte »
     assert out["linkForms"] == 1 and "Lier mon compte" in out["slotsHtml"], out["slotsHtml"]
-    assert "3</strong> / 8 joueurs" in out["countHtml"], out["countHtml"]
+    assert "3</strong> / 12 joueurs" in out["countHtml"], out["countHtml"]  # places par défaut
     if status == "drawn":
         # Le gros bouton de l'organisateur reste là : les duos tirés attendent le départ
         assert 'id="cta-start"' in out["ctaHtml"], out["ctaHtml"]

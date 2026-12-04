@@ -5,7 +5,8 @@
   const { $, $$, api, toast, escapeHtml: esc, avatar } = window.App;
   const App = window.App;
 
-  const MAX_PLAYERS = 8;
+  const DEFAULT_MAX_PLAYERS = 12;
+  const maxPlayers = () => (state && state.challenge && state.challenge.max_players) || DEFAULT_MAX_PLAYERS;
   const RaceUI = window.RaceUI || null;
   let state = null;
   let race = null; // GET /api/race (format « race » seulement)
@@ -47,7 +48,7 @@
     els.name.textContent = c.name || 'Pékin Express LoL';
     els.status.innerHTML = App.statusChip(c.status, c.start_at);
     const active = players.filter((p) => p.active !== false);
-    els.count.innerHTML = `<strong>${active.length}</strong> / ${Math.max(MAX_PLAYERS, active.length)} joueurs`;
+    els.count.innerHTML = `<strong>${active.length}</strong> / ${Math.max(maxPlayers(), active.length)} joueurs`;
 
     const status = c.status || 'registration';
     const linked = linkedPlayers(players);
@@ -78,7 +79,7 @@
   function renderSlots() {
     const players = (state.players || []).slice().sort((a, b) => (a.id || 0) - (b.id || 0));
     const status = (state.challenge && state.challenge.status) || 'registration';
-    const total = Math.max(MAX_PLAYERS, players.length);
+    const total = Math.max(maxPlayers(), players.length);
     const teamById = {};
     (state.teams || []).forEach((t) => { teamById[t.id] = t; });
     let html = '';

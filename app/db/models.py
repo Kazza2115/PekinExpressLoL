@@ -81,6 +81,7 @@ class Challenge(SQLModel, table=True):
     mission_points: int = 3  # mission du soir réussie (chaque duo)
     monument_points: int = 10  # monument conquis (premier duo)
     duo_rank_check: bool = True  # la roue refuse les duos trop éloignés en rang
+    max_players: int | None = None  # places (Admin) ; None : `MAX_PLAYERS` du .env
 
 
 class Edition(SQLModel, table=True):

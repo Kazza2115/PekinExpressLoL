@@ -531,13 +531,20 @@ def test_registration_and_linking_stay_open_after_draw(client: TestClient, admin
     assert len(client.get("/api/state").json()["players"]) == 4
 
 
-def test_player_cap(client: TestClient) -> None:
-    """Pas plus de MAX_PLAYERS (8) joueurs actifs."""
-    for index in range(8):
+def test_player_cap(client: TestClient, admin_headers: dict) -> None:
+    """Pas plus de MAX_PLAYERS (12 par défaut) joueurs actifs ; « Places » (Admin) le remplace."""
+    for index in range(12):
         _register(client, f"Joueur{index}")
-    response = client.post("/api/players", json={"display_name": "Neuvième"})
+    response = client.post("/api/players", json={"display_name": "Treizième"})
     assert response.status_code == 400
-    assert "places sont prises" in response.json()["detail"]
+    assert "places sont prises (12 joueurs)" in response.json()["detail"]
+    assert client.get("/api/state").json()["challenge"]["max_players"] == 12
+    # L'organisateur ouvre 2 places de plus, sans toucher au .env
+    patched = client.patch("/api/admin/challenge", json={"max_players": 14}, headers=admin_headers)
+    assert patched.status_code == 200 and patched.json()["challenge"]["max_players"] == 14
+    assert client.post("/api/players", json={"display_name": "Treizième"}).status_code == 201
+    assert client.patch("/api/admin/challenge", json={"max_players": 1}, headers=admin_headers).status_code == 422
+    assert "/ 14 joueurs" in client.get("/").text
 
 
 def test_huge_ids_are_rejected_not_500(client: TestClient, admin_headers: dict) -> None:

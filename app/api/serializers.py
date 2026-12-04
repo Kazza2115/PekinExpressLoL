@@ -12,6 +12,7 @@ from enum import Enum
 from typing import Any
 from urllib.parse import quote
 
+from app.config import get_settings
 from app.db.models import Challenge, Match, MatchParticipant, Player, RankSnapshot, Team, game_end_of
 from app.db.session import as_utc
 from app.riot import ddragon
@@ -90,6 +91,12 @@ def enum_value(value: Any) -> Any:
     return value.value if isinstance(value, Enum) else value
 
 
+def max_players_of(challenge: Challenge | None) -> int:
+    """Places du challenge : réglage Admin, sinon `MAX_PLAYERS` du .env."""
+    value = getattr(challenge, "max_players", None)
+    return int(value) if value else int(get_settings().max_players)
+
+
 def challenge_to_dict(challenge: Challenge) -> dict[str, Any]:
     return {
         "id": challenge.id,
@@ -107,6 +114,7 @@ def challenge_to_dict(challenge: Challenge) -> dict[str, Any]:
         "mission_points": challenge.mission_points,
         "monument_points": challenge.monument_points,
         "duo_rank_check": challenge.duo_rank_check,
+        "max_players": max_players_of(challenge),
     }
 
 

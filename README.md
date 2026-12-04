@@ -44,7 +44,7 @@ explique tout aux joueurs, avec les vraies dates et les vrais réglages.
 2. **Admin → Course** : planifie les étapes (date de la 1re, heures de début et de fin, nombre
    d'étapes), puis ajuste au besoin chaque étape (ville, mission ou tirage au sort, quête du
    monument et ses seuils) et le barème.
-3. Les joueurs s'inscrivent sur l'accueil (nombre pair, `MAX_PLAYERS` à augmenter si besoin).
+3. Les joueurs s'inscrivent sur l'accueil (nombre pair ; le nombre de places se règle dans Admin → Challenge → « Places »).
 4. **La roue** (`/roue`) le jour des choix : saisis le ban et la préférence de chacun, puis lance
    la roue en direct ; « Valider les duos » les crée et poste les duos et la révélation des
    préférences sur Discord.
@@ -216,7 +216,7 @@ Copie `.env.example` en `.env` à la racine du projet et complète-le. Chaque va
 | `TUNNEL` | Type de tunnel : `rapide` (défaut, adresse qui change), `tailscale` (lien fixe gratuit) ou `cloudflare` (lien fixe sur ton domaine). Voir « Lien fixe ». |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Mode `cloudflare` : jeton du tunnel nommé (secret, reste dans `.env`). |
 | `GITHUB_TOKEN` | Lien fixe GitHub Pages : jeton GitHub (Contents en écriture sur ce dépôt). Le site y publie son adresse du moment. Vide = désactivé. |
-| `MAX_PLAYERS` | Nombre maximal de joueurs inscrits (défaut 8). Au-delà, l'inscription est refusée. |
+| `MAX_PLAYERS` | Nombre maximal de joueurs inscrits (défaut 12). Au-delà, l'inscription est refusée. Le champ « Places » de l'Admin (section Challenge) le remplace sans toucher au `.env`. |
 | `DUO_MAX_TIER_GAP` | Roue des duos : écart maximal de tiers Solo/Duo entre deux coéquipiers (défaut 1 ; Master, Grand Maître et Challenger comptent pour un seul tier ; sans rang = compatible avec tous). |
 | `TIMEZONE` | Fuseau pour découper les journées (défaut `Europe/Paris`). |
 | `DISCORD_WEBHOOK_URL` | URL d'un webhook Discord pour recevoir les annonces. Vide = désactivé. |

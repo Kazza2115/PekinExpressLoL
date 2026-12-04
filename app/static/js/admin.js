@@ -194,7 +194,7 @@
   /* Champs du challenge modifiés et pas encore enregistrés : un rechargement (événement en direct)
      ne doit pas les effacer. Vidé après « Enregistrer » ou « Démarrer ». */
   const chDirty = new Set();
-  ['name', 'games_per_day', 'start_at', 'end_at', 'track_flex', 'jokers_per_team', 'joker_extra_games'].forEach((name) => {
+  ['name', 'max_players', 'games_per_day', 'start_at', 'end_at', 'track_flex', 'jokers_per_team', 'joker_extra_games'].forEach((name) => {
     const input = els.chForm.elements[name];
     if (!input) return;
     input.addEventListener('input', () => chDirty.add(name));
@@ -211,6 +211,7 @@
     const f = els.chForm;
     const set = (name, apply) => { if (!chDirty.has(name) && f.elements[name]) apply(f.elements[name]); };
     set('name', (i) => { i.value = c.name || ''; });
+    set('max_players', (i) => { i.value = c.max_players || ''; });
     set('games_per_day', (i) => { i.value = c.games_per_day || App.gamesPerDay; });
     set('start_at', (i) => { i.value = toLocalInput(c.start_at); });
     set('end_at', (i) => { i.value = toLocalInput(c.end_at); });
@@ -226,7 +227,7 @@
     if (chDirty.has('name') && f.name.value.trim()) body.name = f.name.value.trim();
     if (chDirty.has('games_per_day') && parseInt(f.games_per_day.value, 10)) body.games_per_day = parseInt(f.games_per_day.value, 10);
     if (chDirty.has('track_flex')) body.track_flex = f.track_flex.checked;
-    ['jokers_per_team', 'joker_extra_games'].forEach((name) => {
+    ['max_players', 'jokers_per_team', 'joker_extra_games'].forEach((name) => {
       const value = parseInt(f.elements[name] && f.elements[name].value, 10);
       if (chDirty.has(name) && !isNaN(value)) body[name] = value;
     });
@@ -250,6 +251,10 @@
     ['jokers_per_team', 'joker_extra_games'].forEach((name) => {
       const value = parseInt(f.elements[name] && f.elements[name].value, 10);
       if (!isNaN(value)) body[name] = value;
+    });
+    ['max_players'].forEach((name) => {
+      const value = parseInt(f.elements[name] && f.elements[name].value, 10);
+      if (!isNaN(value) && value >= 2) body[name] = value;
     });
     App.setLoading(els.chSave, true);
     try {

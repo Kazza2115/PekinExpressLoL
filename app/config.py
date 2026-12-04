@@ -233,7 +233,7 @@ def _build_settings() -> Settings:
         database_url=os.getenv("DATABASE_URL", "sqlite:///./data/tracker.db").strip()
         or "sqlite:///./data/tracker.db",
         games_per_day=max(1, _env_int("GAMES_PER_DAY", 10)),
-        max_players=max(2, _env_int("MAX_PLAYERS", 8)),
+        max_players=max(2, _env_int("MAX_PLAYERS", 12)),
         timezone=os.getenv("TIMEZONE", "Europe/Paris").strip() or "Europe/Paris",
         discord_webhook_url=os.getenv("DISCORD_WEBHOOK_URL", "").strip(),
         base_url=(os.getenv("BASE_URL", "http://localhost:8000").strip() or "http://localhost:8000").rstrip("/"),

@@ -38,6 +38,7 @@ from app.api.serializers import (
     iso,
     lp_point,
     match_row,
+    max_players_of,
     player_public,
     snapshot_row,
     team_public,
@@ -844,7 +845,7 @@ async def create_player(
     riot_id = (body.riot_id or "").strip() or None
     if not display_name:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Le pseudo est obligatoire.")
-    max_players = get_settings().max_players
+    max_players = max_players_of(challenge)
     active_count = len(session.exec(select(Player.id).where(Player.active == True)).all())  # noqa: E712
     if active_count >= max_players:
         raise HTTPException(

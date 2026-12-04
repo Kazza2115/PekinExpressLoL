@@ -12,7 +12,7 @@
     <h1 id="hero-name">{{ challenge.name }}</h1>
     <div class="hero-meta">
       <span id="hero-status">{% if challenge.status == 'registration' %}<span class="chip chip-blue chip-lg">Inscriptions ouvertes</span>{% elif challenge.status == 'drawn' %}<span class="chip chip-gold chip-lg">Duos formés</span>{% elif challenge.status == 'running' %}<span class="chip chip-green chip-lg">Challenge en cours</span>{% else %}<span class="chip chip-lg">Terminé</span>{% endif %}</span>
-      <span class="hero-count" id="hero-count"><strong>—</strong> / 8 joueurs</span>
+      <span class="hero-count" id="hero-count"><strong>—</strong> / {{ max_players }} joueurs</span>
     </div>
   </div>
   <div class="hero-cta" id="hero-cta"></div>
@@ -55,7 +55,7 @@
     <div id="players-section">
       <div class="section-head"><span class="section-label">Les joueurs</span><span class="muted" id="players-hint">Chaque joueur lie son compte LoL pour être suivi.</span></div>
       <div class="slots" id="slots">
-        {% for i in range(8) %}<div class="card slot slot-empty skeleton"><span class="slot-num">Place {{ i + 1 }}</span></div>{% endfor %}
+        {% for i in range(max_players) %}<div class="card slot slot-empty skeleton"><span class="slot-num">Place {{ i + 1 }}</span></div>{% endfor %}
       </div>
     </div>
   </div>

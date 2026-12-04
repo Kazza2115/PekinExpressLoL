@@ -100,6 +100,7 @@ def _context(request: Request, page: str, session: Session, **extra: Any) -> dic
         "challenge": challenge,
         "demo_mode": settings.demo_mode,
         "games_per_day": challenge.get("games_per_day") or settings.games_per_day,
+        "max_players": challenge.get("max_players") or settings.max_players,
         "asset_v": ASSET_VERSION,
         "site_version": SITE_VERSION,
         "base_url": settings.base_url,

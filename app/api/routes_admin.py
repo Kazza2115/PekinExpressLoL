@@ -82,6 +82,7 @@ class ChallengePatch(BaseModel):
     track_flex: bool | None = None
     jokers_per_team: int | None = Field(default=None, ge=0, le=10)
     joker_extra_games: int | None = Field(default=None, ge=0, le=20)
+    max_players: int | None = Field(default=None, ge=2, le=40)
 
 
 class TeamCreate(BaseModel):
@@ -505,6 +506,8 @@ async def patch_challenge(
         if not name:
             raise _bad_request("Le nom du challenge ne peut pas être vide.")
         challenge.name = name
+    if "max_players" in fields and body.max_players is not None:
+        challenge.max_players = body.max_players
     if "games_per_day" in fields and body.games_per_day is not None:
         if body.games_per_day < 1:
             raise _bad_request("Le nombre de parties par jour doit être au moins 1.")
