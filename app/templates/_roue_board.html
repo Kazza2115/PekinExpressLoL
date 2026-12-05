@@ -36,7 +36,7 @@
       avec un duo valable y figurent. Les parts affichées sont égales : les préférences (×&nbsp;1,3,
       ×&nbsp;1,6 si réciproques) et les bans (×&nbsp;0,25, ×&nbsp;0,1 si réciproques) pèsent en secret sur le
       tirage. Un ban ne rend jamais un duo impossible : à 12 joueurs, il a environ 2,5 fois moins
-      de chances de sortir. Qui voulait qui ? Réponse une fois les duos validés.
+      de chances de sortir. Qui voulait qui, et qui a banni qui ? Réponse une fois les duos validés.
     </div>
   </section>
 
@@ -61,7 +61,13 @@
     <span class="muted" id="roue-reveal-summary"></span>
   </div>
   <ul class="roue-reveal" id="roue-reveal"></ul>
-  <p class="help mt-sm">Les bans, eux, restent secrets 🤫</p>
+  <div id="roue-bans-block" hidden>
+    <div class="section-head mt">
+      <span class="section-label">🚫 Qui a banni qui ?</span>
+      <span class="muted" id="roue-bans-summary"></span>
+    </div>
+    <ul class="roue-reveal" id="roue-bans"></ul>
+  </div>
 </section>
 
 {% if roue_embed %}<details class="pe-org" id="pe-org">
@@ -94,7 +100,7 @@
           équipe, dans un sens comme dans l'autre, sans que ce soit impossible : ×&nbsp;0,25, ×&nbsp;0,1 si
           réciproque) et <strong>1 préférence</strong> (un petit coup de pouce : ×&nbsp;1,3, ×&nbsp;1,6 si
           réciproque). Les deux pèsent en secret sur le tirage : la roue affiche des parts égales.
-          Les bans ne sont jamais révélés ; les préférences le sont à la fin. Enregistré à chaque
+          Préférences et bans sont révélés à tous à la fin, une fois les duos validés. Enregistré à chaque
           changement. Ce tableau n'est chargé que volet ouvert.</p>
         <div class="roue-braved" id="roue-braved" hidden></div>
         <div class="roue-draft" id="roue-draft" role="table" aria-label="Bans et préférences"></div>

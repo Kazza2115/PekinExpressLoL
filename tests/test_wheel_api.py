@@ -155,7 +155,9 @@ def test_full_wheel_flow(client: TestClient, engine, admin_headers, discord_call
     assert len(state["teams"]) == 2
     public = client.get("/api/wheel").json()
     assert public["reveal"] == data["reveal"]
-    assert "ban" not in public_json(public)
+    # Duos validés : les bans sont révélés, dans `reveal` seulement
+    assert "ban" not in public_json({k: v for k, v in public.items() if k != "reveal"})
+    assert public["reveal"]["summary"]["bans"] >= 1
     # D avait banni B, qui sont ensemble : l'organisateur seul le voit
     draft = client.get("/api/admin/draft", headers=admin_headers).json()
     assert [x["text"] for x in draft["bans_braved"]] == ["🎲 Ban bravé : P2 et P4 sont ensemble (P4 avait banni P2)"]

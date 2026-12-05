@@ -352,8 +352,10 @@ Le jour des choix, la page **Roue** tire les duos en direct, sous les yeux de to
   dit quels joueurs restent sans partenaire.
 - **« Valider les duos »** crée les duos (comme « Former les duos au hasard »), les annonce sur
   Discord, puis **révèle qui voulait qui** (💞 réciproque et réunis, 💘 vœu exaucé, 🙃 triangle,
-  💔 râteau) sur la page et sur Discord. Les bans, eux, restent secrets : seul l'organisateur
-  voit, dans le volet secret, les duos formés malgré un ban (« 🎲 Ban bravé »).
+  💔 râteau) puis **qui avait banni qui** (😈 ban que la roue n'a pas respecté, ⚔️ ban
+  réciproque, 🚫 ban respecté), sur la page et sur Discord. Rien de tout ça n'est visible avant
+  la validation. Dans le volet secret, l'organisateur voit en plus les duos formés malgré un ban
+  (« 🎲 Ban bravé »), y compris après un tirage instantané, qui n'a pas de révélation.
 
 Ce que ça change, de bout en bout (calcul exact sur le vrai code de la roue, vérifié par
 200 000 tirages par cas, sans contrôle des rangs, les autres joueurs sans choix) : chances que deux

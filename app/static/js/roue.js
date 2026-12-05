@@ -29,6 +29,9 @@
     revealSection: $('#roue-reveal-section'),
     reveal: $('#roue-reveal'),
     revealSummary: $('#roue-reveal-summary'),
+    bansBlock: $('#roue-bans-block'),
+    bans: $('#roue-bans'),
+    bansSummary: $('#roue-bans-summary'),
     gate: $('#roue-gate'),
     gateError: $('#roue-gate-error'),
     gateSubmit: $('#roue-gate-submit'),
@@ -226,6 +229,15 @@
     els.reveal.innerHTML = entries.length
       ? entries.map((e) => `<li class="roue-reveal-item kind-${esc(e.kind)}"><span class="roue-reveal-emoji" aria-hidden="true">${esc(e.emoji)}</span><span>${segmentsHtml(e)}</span></li>`).join('')
       : '<li class="muted">Personne n\'avait de préférence : la roue a tout décidé.</li>';
+    // Les bans, révélés eux aussi une fois les duos validés (absents d'une révélation plus ancienne)
+    const bans = Array.isArray(reveal.bans) ? reveal.bans : null;
+    if (els.bansBlock) els.bansBlock.hidden = !bans;
+    if (!bans || !els.bans) return;
+    const braved = s.braved || 0;
+    els.bansSummary.textContent = bans.length ? `${bans.length} ban${bans.length > 1 ? 's' : ''}${braved ? ` · 😈 ${braved} non respecté${braved > 1 ? 's' : ''} par la roue` : ''}` : '';
+    els.bans.innerHTML = bans.length
+      ? bans.map((e) => `<li class="roue-reveal-item kind-${esc(e.kind)}"><span class="roue-reveal-emoji" aria-hidden="true">${esc(e.emoji)}</span><span>${segmentsHtml(e)}</span></li>`).join('')
+      : '<li class="muted">Personne n\'avait banni personne.</li>';
   }
 
   function renderStage() {

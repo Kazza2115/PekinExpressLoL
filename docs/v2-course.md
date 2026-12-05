@@ -234,9 +234,11 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
   `{index, chooser, options: [{player_id, display_name, icon_url, share}], partner_id, pairs}`
   (parts égales) ; la page `/roue` (publique) anime la roue (parts égales) et atterrit dans la part
   du partenaire tiré ; les spectateurs voient la même chose (événements).
-- **Révélation** (après `finish`, sur `/roue` et sur Discord) : préférences seulement (les bans
-  ne sont jamais montrés) : 💞 réciproque et réunis, 💘 exaucée, 💔 râteau (avec qui il a
-  finalement atterri), 🙃 triangle (A choisit B qui choisit C).
+- **Révélation** (après `finish`, sur `/roue` et sur Discord ; rien avant) : les préférences
+  (`reveal.entries`) : 💞 réciproque et réunis, 💘 exaucée, 💔 râteau (avec qui il a finalement
+  atterri), 🙃 triangle (A choisit B qui choisit C) ; puis les bans (`reveal.bans`, une ligne par
+  ban, une seule s'il est réciproque) : 😈 ban que la roue n'a pas respecté (ils sont en duo),
+  ⚔️ ban réciproque respecté, 🚫 ban respecté. `summary` : `bans` (nombre de bans) et `braved`.
 - **Organisateur** : le volet « Bans et préférences » (fermé au chargement, sur `/roue` comme sur
   l'accueil) ne charge `GET /api/admin/draft` qu'ouvert et vide le tableau dès qu'il se referme ;
   volet fermé, la page ne lit que `GET /api/admin/wheel/status` (lancement possible ? aucun choix

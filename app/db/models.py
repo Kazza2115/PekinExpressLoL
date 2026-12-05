@@ -280,8 +280,8 @@ class DraftChoice(SQLModel, table=True):
 
     Ni l'un ni l'autre n'interdit un duo : ce sont des poids secrets du tirage (`services.wheel`),
     la roue publique montrant des parts égales. Pas de clé étrangère : un choix qui vise un joueur
-    supprimé ou inactif est simplement ignoré. Les bans ne sont jamais montrés hors de
-    l'organisateur ; les préférences seulement à la révélation, une fois les duos validés.
+    supprimé ou inactif est simplement ignoré. Préférences et bans ne sont montrés hors de
+    l'organisateur qu'à la révélation, une fois les duos validés.
     """
 
     id: int | None = Field(default=None, primary_key=True)

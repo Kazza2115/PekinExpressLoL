@@ -361,7 +361,7 @@
     els.wheelNote.hidden = full || !(open && wheel && wheel.status === 'spinning');
     const onWheel = wheel && Array.isArray(wheel.players) ? wheel.players.length : 0;
     const n = onWheel >= 2 ? onWheel : total;
-    els.roueIntro.textContent = `${n} joueurs, ${Math.floor(n / 2)} duos : c’est la roue qui décide. Chacun a pu confier en secret à l’organisateur un ban (beaucoup moins de chances de faire équipe avec lui, sans que ce soit impossible) et une préférence (un petit coup de pouce), qui jouent tous les deux en secret sur la roue. Les préférences sont révélées à la fin ; les bans, jamais.`;
+    els.roueIntro.textContent = `${n} joueurs, ${Math.floor(n / 2)} duos : c’est la roue qui décide. Chacun a pu confier en secret à l’organisateur un ban (beaucoup moins de chances de faire équipe avec lui, sans que ce soit impossible) et une préférence (un petit coup de pouce), qui jouent tous les deux en secret sur la roue. Préférences et bans sont tous révélés à la fin, une fois les duos validés.`;
   }
 
   function renderPeDuos(teams, status) {

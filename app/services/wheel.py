@@ -19,7 +19,7 @@
   passage ; `spin` fait tourner le prochain joueur non apparié (tirage côté serveur) ; `finish`
   crée les duos comme `perform_draw` ; `cancel` revient au départ. Événements `wheel_started`,
   `wheel_spin`, `wheel_done` (avec la révélation) et `wheel_cancelled`.
-- Révélation (après `finish`, site et Discord) : préférences seulement, les bans restent secrets.
+- Révélation (après `finish`, site et Discord) : préférences puis bans, jamais avant la validation.
   L'organisateur voit seul, dans `draft_view`, les duos formés malgré un ban (« ban bravé »).
 """
 
@@ -94,6 +94,9 @@ SHARE_DIGITS = 4
 # Révélation : ordre d'affichage et émojis
 REVEAL_KINDS: tuple[str, ...] = ("mutual", "granted", "triangle", "rateau")
 REVEAL_EMOJIS = {"mutual": "💞", "granted": "💘", "triangle": "🙃", "rateau": "💔"}
+# Bans révélés à la fin (jamais avant) : ceux que la roue n'a pas respectés d'abord
+BAN_KINDS: tuple[str, ...] = ("ban_braved", "ban_mutual", "ban")
+BAN_EMOJIS = {"ban_braved": "😈", "ban_mutual": "⚔️", "ban": "🚫"}
 COLOR_REVEAL = 0xEC4899
 REVEAL_DESCRIPTION_LIMIT = 4000  # marge sous la limite Discord de 4096
 
@@ -388,10 +391,12 @@ def _txt(text: str) -> dict[str, Any]:
 def compute_reveal(
     pairs: Sequence[tuple[int, int]], choices: Mapping[int, Choice], names: Mapping[int, str]
 ) -> dict[str, Any]:
-    """Qui voulait qui, une fois les duos formés (les bans ne sont jamais utilisés ici).
+    """Qui voulait qui, et qui ne voulait pas qui, une fois les duos validés (jamais avant).
 
-    Une ligne par préférence (une seule pour une préférence réciproque) :
+    `entries` : une ligne par préférence (une seule pour une préférence réciproque) :
     💞 réciproque et réunis · 💘 exaucée · 🙃 triangle (A voulait B, qui voulait C) · 💔 râteau.
+    `bans` : une ligne par ban (une seule pour un ban réciproque) : 😈 ban que la roue n'a pas
+    respecté (ils sont ensemble) · ⚔️ ban réciproque respecté · 🚫 ban respecté.
     Chaque ligne : `segments` (texte et joueurs, pour la mise en forme) et `text` (texte brut).
     """
     partner: dict[int, int] = {}
@@ -462,7 +467,68 @@ def compute_reveal(
     entries.sort(key=lambda e: REVEAL_KINDS.index(e["kind"]))  # tri stable : ordre des duos gardé
     counts = {kind: sum(1 for e in entries if e["kind"] == kind) for kind in REVEAL_KINDS}
     granted_players = sum(2 if e["kind"] == "mutual" else 1 for e in entries if e["together"])
-    return {"entries": entries, "summary": {**counts, "wishes": len(pref), "fulfilled": granted_players}}
+    bans = compute_ban_reveal(partner, order, choices, names)
+    ban_counts = {kind: sum(1 for e in bans if e["kind"] == kind) for kind in BAN_KINDS}
+    return {
+        "entries": entries,
+        "bans": bans,
+        "summary": {
+            **counts,
+            "wishes": len(pref),
+            "fulfilled": granted_players,
+            **ban_counts,
+            "bans": sum(1 for pid in order if pid in choices and choices[pid].ban in partner and choices[pid].ban != pid),
+            "braved": ban_counts["ban_braved"],
+        },
+    }
+
+
+def compute_ban_reveal(
+    partner: Mapping[int, int], order: Sequence[int], choices: Mapping[int, Choice], names: Mapping[int, str]
+) -> list[dict[str, Any]]:
+    """Les bans, révélés avec les préférences (duos validés) : une ligne par ban, une seule s'il
+    est réciproque ; d'abord ceux que la roue n'a pas respectés."""
+    ban = {pid: c.ban for pid, c in choices.items() if c.ban in partner and c.ban != pid}
+    lines: list[dict[str, Any]] = []
+    seen_mutual: set[frozenset[int]] = set()
+    for a in order:
+        b = ban.get(a)
+        if b is None:
+            continue
+        mutual = ban.get(b) == a
+        if mutual:
+            key = frozenset((a, b))
+            if key in seen_mutual:
+                continue
+            seen_mutual.add(key)
+        together = partner.get(a) == b
+        if together and mutual:
+            kind = "ban_braved"
+            segments = [_seg(a, names), _txt(" et "), _seg(b, names), _txt(" s'étaient bannis l'un l'autre… et la roue les a mis en duo !")]
+        elif together:
+            kind = "ban_braved"
+            segments = [_seg(a, names), _txt(" avait banni "), _seg(b, names), _txt("… et la roue les a mis en duo !")]
+        elif mutual:
+            kind = "ban_mutual"
+            segments = [_seg(a, names), _txt(" et "), _seg(b, names), _txt(" se sont bannis l'un l'autre : chacun de son côté.")]
+        else:
+            kind = "ban"
+            segments = [_seg(a, names), _txt(" avait banni "), _seg(b, names), _txt(" : ban respecté.")]
+        lines.append(
+            {
+                "kind": kind,
+                "emoji": BAN_EMOJIS[kind],
+                "from_id": a,
+                "to_id": b,
+                "mutual": mutual,
+                "together": together,
+                "player_ids": [a, b],
+                "segments": segments,
+                "text": f"{BAN_EMOJIS[kind]} " + "".join(seg["text"] for seg in segments),
+            }
+        )
+    lines.sort(key=lambda e: BAN_KINDS.index(e["kind"]))  # tri stable : ordre des duos gardé
+    return lines
 
 
 # --------------------------------------------------------------------------- #
@@ -514,9 +580,11 @@ def _fit_lines(lines: Sequence[str], limit: int) -> str:
 def build_reveal_message(
     reveal: Mapping[str, Any], *, settings: Settings | None = None
 ) -> tuple[str, list[dict[str, Any]]] | None:
-    """(texte, cartes) de la révélation des préférences ; None si personne n'avait de préférence."""
+    """(texte, cartes) de la révélation des préférences et des bans ; None si personne n'avait rien
+    choisi."""
     entries = list(reveal.get("entries") or [])
-    if not entries:
+    bans = list(reveal.get("bans") or [])
+    if not entries and not bans:
         return None
     settings = settings if settings is not None else get_settings()
     summary = reveal.get("summary") or {}
@@ -528,14 +596,23 @@ def build_reveal_message(
     head = f"**{fulfilled}/{wishes}** vœu{'x' if wishes > 1 else ''} exaucé{'s' if fulfilled > 1 else ''}" + (
         f" · {counts}" if counts else ""
     )
-    description = _fit_lines([head, ""] + [reveal_line_markdown(e) for e in entries], REVEAL_DESCRIPTION_LIMIT)
-    content = "💌 **La roue a parlé : place aux aveux !** Qui voulait faire équipe avec qui ?"
+    lines = [head, ""] + [reveal_line_markdown(e) for e in entries] if entries else []
+    if bans:
+        braved = sum(1 for e in bans if e["kind"] == "ban_braved")
+        ban_head = f"**🚫 Les bans** · {len(bans)} révélé{'s' if len(bans) > 1 else ''}" + (
+            f" · 😈 {braved} non respecté{'s' if braved > 1 else ''} par la roue" if braved else ""
+        )
+        lines += ([""] if lines else []) + [ban_head, ""] + [reveal_line_markdown(e) for e in bans]
+    description = _fit_lines(lines, REVEAL_DESCRIPTION_LIMIT)
+    content = "💌 **La roue a parlé : place aux aveux !** Qui voulait faire équipe avec qui" + (
+        "… et qui ne voulait surtout pas ?" if bans else " ?"
+    )
     embed = {
-        "title": "💌 Qui voulait qui ?",
+        "title": "💌 Qui voulait qui ?" + (" 🚫 Qui a banni qui ?" if bans else ""),
         "url": share_link("/roue", settings),
         "description": description,
         "color": COLOR_REVEAL,
-        "footer": {"text": f"Les bans, eux, restent secrets 🤫 · {notifications.FOOTER_TEXT}"},
+        "footer": {"text": notifications.FOOTER_TEXT},
     }
     return content, [embed]
 
@@ -946,7 +1023,8 @@ def braved_bans(
 ) -> list[dict[str, Any]]:
     """Organisateur seulement : les duos formés malgré un ban (« 🎲 Ban bravé »).
 
-    Jamais dans la vue publique, les événements, la révélation ni Discord : les bans restent secrets.
+    Jamais dans la vue publique ni les événements : avant la validation, les bans restent secrets ;
+    une fois les duos validés, la révélation publique les montre aussi (`compute_ban_reveal`).
     """
     braved: list[dict[str, Any]] = []
     for pair in pairs:

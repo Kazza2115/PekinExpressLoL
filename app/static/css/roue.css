@@ -89,6 +89,10 @@
 .roue-reveal-item.kind-granted { border-left-color: #f472b6; }
 .roue-reveal-item.kind-triangle { border-left-color: var(--accent); }
 .roue-reveal-item.kind-rateau { border-left-color: var(--red); }
+/* Bans révélés à la fin : non respecté par la roue (😈), réciproque (⚔️), respecté (🚫) */
+.roue-reveal-item.kind-ban_braved { border-left-color: #f97316; background: color-mix(in srgb, #f97316 9%, var(--surface)); }
+.roue-reveal-item.kind-ban_mutual { border-left-color: var(--red); }
+.roue-reveal-item.kind-ban { border-left-color: var(--muted, #8b93a7); }
 
 /* Panneau organisateur */
 .roue-org h2 { margin: 0; }

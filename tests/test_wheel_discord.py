@@ -67,17 +67,19 @@ async def test_reveal_message_shape():
     assert content.startswith("💌 **La roue a parlé : place aux aveux !**")
     assert len(embeds) == 1
     embed = embeds[0]
-    assert embed["title"] == "💌 Qui voulait qui ?"
+    assert embed["title"] == "💌 Qui voulait qui ? 🚫 Qui a banni qui ?"
     assert embed["url"] == "http://localhost:8000/roue"
     assert embed["color"] == wheel.COLOR_REVEAL
-    assert "Les bans, eux, restent secrets" in embed["footer"]["text"]
+    assert "secret" not in embed["footer"]["text"]
     description = embed["description"]
     # Alice et Bob exaucés, Chloé non ; les catégories vides ne sont pas listées
     assert description.splitlines()[0] == "**2/3** vœux exaucés · 💞 1 · 🙃 1"
     assert "💞 **Alice** et **Bob** se sont choisis" in description
-    # Chloé voulait Alice : Alice voulait Bob (et l'a eu) → triangle ; son ban n'apparaît nulle part
+    # Chloé voulait Alice : Alice voulait Bob (et l'a eu) → triangle ; son ban est révélé après
     assert "🙃 **Chloé** voulait **Alice**, qui voulait **Bob** (et l'a eu)… **Chloé** repart avec **Dan**." in description
-    assert "ban" not in description.lower().replace("les bans, eux", "")
+    assert "**🚫 Les bans** · 1 révélé" in description
+    assert description.index("Les bans") > description.index("Chloé** voulait")
+    assert "🚫 **Chloé** avait banni **Alice** : ban respecté." in description
 
 
 async def test_names_are_markdown_escaped():
@@ -135,7 +137,7 @@ async def test_announce_wheel_done_posts_draw_then_reveal(monkeypatch):
     assert [f["value"] for f in draw["embeds"][0]["fields"]] == ["Alice & Bob", "Chloé & Dan"]
     assert not reveal["content"].startswith("<@&")
     assert reveal["allowed_mentions"] == {"parse": []}
-    assert reveal["embeds"][0]["title"] == "💌 Qui voulait qui ?"
+    assert reveal["embeds"][0]["title"].startswith("💌 Qui voulait qui ?")
 
 
 async def test_announce_without_preferences_posts_only_the_draw(monkeypatch):

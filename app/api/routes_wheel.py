@@ -5,7 +5,7 @@ Routes organisateur (en-tête `X-Admin-Password`, comme `routes_admin`) :
 seules réponses qui contiennent des choix), `GET /api/admin/wheel/status` (lancement possible ?
 sans aucun choix, pour le volet secret fermé), `POST /api/admin/wheel/start|spin|finish|cancel`.
 Bans et préférences ne pèsent qu'en secret sur le tirage : la roue publique montre des parts
-égales, les bans ne sont jamais montrés et les préférences seulement à la révélation finale.
+égales ; préférences et bans ne sont montrés qu'à la révélation finale, une fois les duos validés.
 """
 
 from __future__ import annotations

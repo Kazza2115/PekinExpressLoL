@@ -530,13 +530,30 @@ class TestReveal:
         # 1↔2 réunis ; 5 a eu 6 ; 3 → 1 → 2, 4 → 5 → 6 et 6 → 4 → 5 : triangles
         assert kinds(reveal) == ["mutual", "granted", "triangle", "triangle", "triangle"]
         summary = reveal["summary"]
-        assert summary == {"mutual": 1, "granted": 1, "triangle": 3, "rateau": 0, "wishes": 6, "fulfilled": 3}
+        assert summary == {
+            "mutual": 1, "granted": 1, "triangle": 3, "rateau": 0, "wishes": 6, "fulfilled": 3,
+            "ban_braved": 0, "ban_mutual": 0, "ban": 0, "bans": 0, "braved": 0,
+        }  # fmt: skip
+        assert reveal["bans"] == []
 
-    def test_no_preferences_and_bans_never_revealed(self):
+    def test_bans_are_revealed_at_the_end(self):
         reveal = compute_reveal([(1, 2), (3, 4)], {1: Choice(ban=3), 2: Choice(ban=4)}, NAMES)
         assert reveal["entries"] == []
         assert reveal["summary"]["wishes"] == 0
-        assert "ban" not in json.dumps(reveal)
+        assert [(e["kind"], e["from_id"], e["to_id"]) for e in reveal["bans"]] == [("ban", 1, 3), ("ban", 2, 4)]
+        assert reveal["bans"][0]["text"] == "🚫 Alice avait banni Chloé : ban respecté."
+        assert reveal["summary"]["bans"] == 2 and reveal["summary"]["braved"] == 0
+
+    def test_ban_kinds_and_order(self):
+        # 1↔3 bannis l'un l'autre mais réunis ; 2 a banni 4, réunis ; 5↔6 bannis l'un l'autre, séparés
+        choices = {1: Choice(ban=3), 3: Choice(ban=1), 2: Choice(ban=4), 5: Choice(ban=6), 6: Choice(ban=5)}
+        reveal = compute_reveal([(1, 3), (2, 4), (5, 7), (6, 8)], choices, {**NAMES, 7: "Gus", 8: "Hana"})
+        bans = reveal["bans"]
+        assert [e["kind"] for e in bans] == ["ban_braved", "ban_braved", "ban_mutual"]
+        assert bans[0]["mutual"] is True and bans[0]["together"] is True and bans[0]["player_ids"] == [1, 3]
+        assert bans[1]["text"].endswith("… et la roue les a mis en duo !")
+        assert reveal["summary"]["braved"] == 2 and reveal["summary"]["bans"] == 5
+        assert len(bans) == 3  # un ban réciproque : une seule ligne
 
     def test_preference_outside_the_wheel_is_ignored(self):
         reveal = compute_reveal([(1, 2)], {1: Choice(pref=9), 9: Choice(pref=1)}, NAMES)
@@ -898,8 +915,10 @@ class TestWheelFlow:
             assert "ban" not in json.dumps(wheel.spin_wheel(session, rng=random.Random(1)))
         wheel.finish_wheel(session)
         final = wheel.public_view(session)
-        assert "ban" not in json.dumps(without_rules(final))
+        # Duos validés : préférences et bans sont révélés, et seulement dans `reveal`
+        assert "ban" not in json.dumps({k: v for k, v in without_rules(final).items() if k != "reveal"})
         assert final["reveal"]["summary"]["wishes"] == 2
+        assert final["reveal"]["summary"]["bans"] == 2 and len(final["reveal"]["bans"]) == 2
 
     def test_public_shares_are_equal_even_with_bans_and_preferences(self, session: Session):
         _, players = setup_players(session, 6)
@@ -1025,7 +1044,8 @@ class TestInstantDraw:
         # Jamais côté public : vue, événements, révélation
         public = [wheel.public_view(session), reveal, *[e["data"] for e in bus.recent()]]
         dumped = json.dumps(public, ensure_ascii=False)
-        assert "bravé" not in dumped and "banni" not in dumped
+        # (les bans sont révélés à la fin, mais jamais l'avertissement de l'organisateur)
+        assert "bravé" not in dumped and "🎲" not in dumped
         # Tirage instantané : même avertissement (les duos actuels en base)
         perform_draw(session, rng=random.Random(0))
         assert len(wheel.draft_view(session)["bans_braved"]) == 2
