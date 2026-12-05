@@ -21,6 +21,14 @@ Règles (chances et textes : `services.malus`, `CRATE_KINDS`, source unique des 
 - Événements `crates_ready`, `crate_opened` (tapis compris), `crate_updated`, `crates_cancelled` ;
   récapitulatif Discord de chaque tournée (`announce_round`), `ANNOUNCE_DELAY_S` après la dernière
   ouverture (jamais avant la fin des animations chez les spectateurs).
+- Caisse d'essai (`open_trial`) : pour tester le direct à tout moment de la course par étapes (sauf
+  pendant une tournée ou course finie), le serveur tire une fiche avec les chances de base de la sorte
+  choisie (ni plafond, ni garantie, ni « une par duo ») et construit le tapis comme pour une vraie
+  caisse, puis le diffuse (`crate_trial`, un événement à part que les anciens clients ignorent) avec un
+  départ commun (`starts_at`) et une fin (`ends_at`, heure du serveur) : toutes les pages le jouent en
+  même temps. Une seule chose à la fois sur les écrans : refusé tant qu'un essai passe encore ou que
+  la révélation d'une vraie caisse n'est pas finie. RIEN n'est écrit : ni caisse, ni main, ni
+  journal, ni compteur, ni Discord.
 """
 
 from __future__ import annotations
@@ -28,7 +36,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import random
+import secrets
 import threading
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
@@ -67,6 +77,22 @@ NOT_RACE = "Les caisses n'existent qu'en course par étapes."
 CLOSED = "Course terminée : les fiches non jouées sont perdues."
 NOT_RUNNING = "La course n'est pas en cours."
 ALREADY_OPENED = "Cette caisse est déjà ouverte : la page va se mettre à jour."
+
+# Caisse d'essai : rien n'est écrit, un événement à part (les clients d'avant l'ignorent)
+TRIAL_EVENT = "crate_trial"
+TRIAL_CLOSED = "La course est finie : plus de caisse, même d'essai."
+TRIAL_BUSY = "Une tournée est en cours d'ouverture : ouvre ses caisses (ou annule-la) avant une caisse d'essai."
+TRIAL_ROLLING = "Une caisse d'essai passe encore sur les écrans : réessaie dans {s} s."
+TRIAL_AFTER_OPENING = "Une caisse vient de s'ouvrir : laisse finir sa révélation sur tous les écrans (réessaie dans {s} s)."
+TRIAL_UNKNOWN = "Sorte de caisse inconnue : voyage, revanche ou monument."
+# Départ commun de l'essai (`starts_at`), après la réponse : le temps qu'un relevé des événements (2 à
+# 5 s) l'apporte aux autres pages, qui partent ensemble (une page en retard entre dans le tapis au bon
+# endroit). Puis la révélation reste le maintien normal plus `TRIAL_EXTRA_HOLD_MS` (aucune main ne
+# reçoit la fiche) ; `ends_at` : fin de ce maintien, partout. Le bouton de l'organisateur attend
+# `ends_at` (heure du serveur), quel que soit son rythme (mouvement réduit compris).
+TRIAL_LEAD_MS = 2500
+TRIAL_EXTRA_HOLD_MS = 4000
+REEL_MS = sum(malus.CRATE_TIMING_MS[k] for k in ("intro_ms", "roll_ms", "settle_ms"))  # caisse, tapis, arrêt
 
 C, R, L = malus.RARITY_COMMON, malus.RARITY_RARE, malus.RARITY_LEGENDARY
 RARITY_ORDER: tuple[str, ...] = tuple(malus.RARITY_LABELS)
@@ -916,6 +942,125 @@ def open_next(
             raise CrateConflict(ALREADY_OPENED) from None
         payload = opening_payload(session, crate_id, now=now)
     bus.publish("crate_opened", payload)
+    return payload
+
+
+def hold_ms(rarity: str | None) -> int:
+    """Maintien de la révélation (ms) : plus long pour une légendaire (comme sur la page /caisse)."""
+    timing = malus.CRATE_TIMING_MS
+    return timing["legendary_hold_ms"] if rarity == L else timing["hold_ms"]
+
+
+def _last_trial_end() -> datetime | None:
+    """Fin (serveur) du dernier essai diffusé, maintien compris (`ends_at`), d'après le bus (mémoire,
+    repart à vide au redémarrage)."""
+    for event in bus.recent(limit=1, types={TRIAL_EVENT}):
+        try:
+            return as_utc(datetime.fromisoformat(event["data"]["crate"]["ends_at"]))
+        except (KeyError, TypeError, ValueError):
+            return None
+    return None
+
+
+def _last_opening_end(session: Session) -> datetime | None:
+    """Fin de la révélation de la dernière vraie caisse ouverte sur l'écran de l'organisateur (tapis,
+    puis maintien) ; les spectateurs, jusqu'à un relevé (2 s) derrière, ont fini avant le départ
+    commun de l'essai (`TRIAL_LEAD_MS` plus tard)."""
+    last = session.exec(
+        select(MalusCrate.opened_at, MalusCrate.rarity)
+        .where(col(MalusCrate.opened_at).is_not(None))
+        .order_by(col(MalusCrate.opened_at).desc())
+        .limit(1)
+    ).first()
+    if last is None:
+        return None
+    opened_at, rarity = last
+    return as_utc(opened_at) + timedelta(milliseconds=REEL_MS + hold_ms(rarity))  # type: ignore[operator]
+
+
+def _seconds_left(until: datetime, now: datetime) -> int:
+    return max(1, math.ceil((until - now).total_seconds()))
+
+
+def trial_guard(session: Session, challenge: Challenge | None = None) -> str | None:
+    """Pourquoi la caisse d'essai est refusée (None : elle est permise). Permise en course par étapes
+    à tout moment (inscriptions, roue faite, course en cours, entre deux étapes, même sans duo), sauf
+    course finie ou tournée en cours d'ouverture (caisses scellées : le vrai déroulé passe d'abord)."""
+    challenge = challenge if challenge is not None else _challenge(session)
+    if not race.is_race(challenge):
+        return NOT_RACE
+    if challenge.status == ChallengeStatus.FINISHED:  # type: ignore[union-attr]
+        return TRIAL_CLOSED
+    if session.exec(select(MalusCrate.id).where(col(MalusCrate.status) == SEALED)).first() is not None:
+        return TRIAL_BUSY
+    return None
+
+
+def open_trial(
+    session: Session, kind: str, *, now: datetime | None = None, rng: random.Random | None = None
+) -> dict[str, Any]:
+    """Caisse d'essai (« 🧪 Caisse d'essai » de la page /caisse) : la rareté, la fiche et le tapis sont
+    tirés ici comme pour une vraie caisse (`draw_card`, `build_reel`), avec les chances de base de la
+    sorte (`malus.effective_odds`) : ni plafond, ni garantie, ni « une par duo », puisque rien n'est
+    gardé. Aucune écriture en base (ni caisse, ni main, ni journal, ni compteur, ni plafond, ni
+    Discord) : `public_view` et `admin_view` ne changent pas.
+
+    Toutes les pages partent ensemble à `starts_at` (`TRIAL_LEAD_MS` après le tirage) et la révélation
+    reste jusqu'à `ends_at` (heures du serveur). Refusée hors course par étapes, course finie (400),
+    pendant une tournée (409), tant que l'essai précédent passe encore (409 jusqu'à son `ends_at` :
+    double clic, deux appareils) et tant que la révélation de la dernière vraie caisse n'est pas finie
+    (409 : un essai ne l'écourte jamais).
+    → {"trial": True, "crate" (vue complète, tapis compris, sans duo ni numéro, `starts_at`,
+    `ends_at`), "now"} ; événement `crate_trial` (le même objet), que chaque page /caisse ouverte joue."""
+    rng = rng if rng is not None else _SYSTEM_RNG
+    now = as_utc(now) or utcnow()
+    with _LOCK:
+        challenge = _challenge(session)
+        reason = trial_guard(session, challenge)
+        if reason == TRIAL_BUSY:
+            raise CrateConflict(reason)
+        if reason is not None:
+            raise CrateError(reason)
+        info = malus.get_crate_kind(kind)
+        if info is None:
+            raise CrateError(TRIAL_UNKNOWN)
+        trial_end = _last_trial_end()
+        if trial_end is not None and now < trial_end:
+            raise CrateConflict(TRIAL_ROLLING.format(s=_seconds_left(trial_end, now)))
+        opening_end = _last_opening_end(session)
+        if opening_end is not None and now < opening_end:
+            raise CrateConflict(TRIAL_AFTER_OPENING.format(s=_seconds_left(opening_end, now)))
+        odds = malus.effective_odds(info.key)
+        games_per_day = int(challenge.games_per_day or 0)  # type: ignore[union-attr]
+        rarity, card_key = draw_card(odds, rng, games_per_day)
+        reel, stop = build_reel(card_key, odds, rng, games_per_day)
+        starts_at = now + timedelta(milliseconds=TRIAL_LEAD_MS)
+        ends_at = starts_at + timedelta(milliseconds=REEL_MS + hold_ms(rarity) + TRIAL_EXTRA_HOLD_MS)
+        crate = {
+            "id": f"essai-{secrets.token_hex(4)}",  # jamais un id de vraie caisse (entier)
+            "trial": True,
+            "number": None,
+            "stage_number": None,
+            "city": None,
+            **_kind_fields(info.key),
+            "reason": None,
+            "team": None,
+            "status": "trial",
+            "rarity": rarity,
+            "card_key": card_key,
+            "rule": None,
+            "odds": _odds_view(odds),
+            "opened_at": now.isoformat(),
+            "starts_at": starts_at.isoformat(),  # départ commun du tapis sur toutes les pages
+            "ends_at": ends_at.isoformat(),  # fin du maintien de la révélation, partout
+            "reel": reel,
+            "win_index": malus.REEL_WIN_INDEX,
+            "start_index": malus.REEL_START_INDEX,
+            "stop_offset": stop,
+        }
+        payload = {"trial": True, "crate": crate, "now": now.isoformat()}
+        # Publié sous le verrou : le contrôle de l'essai précédent lit le bus
+        bus.publish(TRIAL_EVENT, payload)
     return payload
 
 

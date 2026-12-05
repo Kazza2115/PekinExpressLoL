@@ -37,6 +37,7 @@ def test_caisse_page_in_classic_format(client: TestClient):
     assert 'data-page="caisse"' in html and "<title>La caisse ·" in html
     assert "Les caisses n'existent qu'en course par étapes." in html
     assert 'id="cx-stage-root"' not in html  # rien à ouvrir hors course
+    assert "cx-org-trial" not in html  # ni caisse d'essai
     catalogue = _embedded(html, "caisse-catalogue")
     assert catalogue["malus"]["crates"] == malus.crates_catalogue()
     assert [k["key"] for k in catalogue["malus"]["crates"]["kinds"]] == ["voyage", "revanche", "monument"]
@@ -64,6 +65,13 @@ def test_caisse_page_in_race_format_shows_the_round_without_the_cards(
     html = client.get("/caisse").text
     assert 'id="cx-stage-root"' in html and "Les caisses de Genève · étape 1" in html
     assert '<span class="chip chip-gold">3 à ouvrir</span>' in html
+    # Espace organisateur : comment tester avec la caisse d'essai (rien n'est gardé)
+    trial_help = re.search(r'<p class="help cx-org-trial">(.*?)</p>', html, re.S)
+    assert trial_help is not None
+    assert "« 🧪 Caisse d&#39;essai »" in trial_help.group(1) or "« 🧪 Caisse d'essai »" in trial_help.group(1)
+    help_text = trial_help.group(1).replace("&#39;", "'")
+    assert "rien n'est gardé" in help_text and "partent ensemble" in help_text
+    assert "Possible à tout moment de la course, sauf pendant une tournée et le temps de la révélation" in help_text
     state = _embedded(html, "caisse-state")
     api = _ok(client.get("/api/crates"))
     assert {**state, "now": None} == {**api, "now": None}  # même vue que l'API (à l'horloge près)
@@ -86,3 +94,20 @@ def test_caisse_page_survives_a_broken_state(client: TestClient, monkeypatch: py
     monkeypatch.setattr(crates, "public_view", boom)
     response = client.get("/caisse")
     assert response.status_code == 200 and _embedded(response.text, "caisse-state") == {}
+
+
+def test_caisse_page_after_the_finish_has_no_trial_help(client: TestClient, session: Session, live_race: dict):
+    """Course finie : plus de caisse, même d'essai (le serveur refuse) ; l'aide n'en parle plus."""
+    from app.db.models import ChallengeStatus
+    from tests.test_race_api import _challenge
+
+    challenge = _challenge(session)
+    challenge.status = ChallengeStatus.FINISHED
+    session.add(challenge)
+    session.commit()
+    html = client.get("/caisse").text
+    assert 'id="cx-stage-root"' in html and "La course est finie" in html
+    assert "cx-org-trial" not in html
+    # Côté page (caisse.js) : l'aide de l'espace organisateur est masquée une fois la course finie
+    caisse_js = (STATIC / "js" / "caisse.js").read_text(encoding="utf-8")
+    assert "trialHelp.hidden = !!state.closed" in caisse_js

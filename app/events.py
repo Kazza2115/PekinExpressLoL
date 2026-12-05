@@ -9,6 +9,10 @@ Caisses de fiches malus (`services.crates`, page /caisse) :
                     légendaires) ; le client l'anime puis relit GET /api/crates
   crate_updated     {id, team_id, status}                      fiche remise en main, jouée, défaussée
   crates_cancelled  {stage_number, dropped}                    caisses non ouvertes retirées
+  crate_trial       {trial: true, crate (tapis compris, sans duo ni numéro ; starts_at : départ
+                    commun, ends_at : fin du maintien, heures du serveur), now}   caisse d'essai
+                    de l'organisateur : jouée par les pages /caisse, jamais gardée ni annoncée
+                    (événement à part : les clients qui ne le connaissent pas l'ignorent)
   (pas d'événement de réinitialisation propre : challenge_reset suffit)
 Chaque événement : {"id": int, "type": str, "ts": iso-utc, "data": dict}.
 """

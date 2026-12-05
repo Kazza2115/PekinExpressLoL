@@ -33,6 +33,27 @@
 .cx-mode.is-replay { color: var(--race-soft-text); }
 .cx-next { color: var(--race-soft-text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
+/* Caisse d'essai (mode « trial », organisateur) : violet « labo », bordure pointillée, bandeau rayé
+   « Caisse d'essai · ne compte pas ». Jamais l'or des vraies caisses ni le vert du direct. */
+.cx-page, .cx-stage { --cx-trial: #c9a2ff; --cx-trial-soft: rgba(185, 140, 245, 0.14); --cx-trial-line: rgba(185, 140, 245, 0.5); }
+.cx-mode.is-trial, .chip.chip-trial { color: var(--cx-trial); background: var(--cx-trial-soft); border-color: var(--cx-trial-line); }
+.cx-mode.is-trial { letter-spacing: 0.08em; text-transform: uppercase; font-weight: 750; }
+.cx-stage[data-mode="trial"] { border-style: dashed; border-color: var(--cx-trial-line); }
+.cx-band {
+  position: relative; z-index: 7; margin: 0; display: flex; justify-content: center; padding: 5px; border-radius: 10px;
+  background: repeating-linear-gradient(-45deg, rgba(185, 140, 245, 0.55) 0 10px, rgba(26, 14, 40, 0.9) 10px 20px);
+}
+.cx-band[hidden] { display: none; }
+.cx-band-text {
+  max-width: 100%; padding: 4px 14px; border-radius: 6px; background: var(--surface); color: var(--cx-trial);
+  font-size: 14px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; text-align: center; overflow-wrap: anywhere;
+}
+.cx-trial { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; max-width: 100%; }
+.cx-trial .cx-trial-kind { width: auto; max-width: 100%; padding: 8px 10px; }
+.cx-trial .cx-trial-btn { border: 1px dashed var(--cx-trial-line); color: var(--cx-trial); }
+.cx-trial .cx-trial-btn:hover:not(:disabled) { background: var(--cx-trial-soft); color: var(--text-strong); border-color: var(--cx-trial); }
+.cx-actions .cx-trial-help { flex-basis: 100%; text-align: center; font-size: 13px; }
+
 .cx-body { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 
 .cx-caption { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; min-height: 78px; justify-content: center; }

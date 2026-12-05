@@ -7,6 +7,7 @@ du catalogue) et format des pourcentages."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -31,6 +32,20 @@ GEOMETRIES = [
     for win in (334, 700, 1240, 1880)
 ]
 STOPS = [-0.38, -0.2, 0, 0.17, 0.38]
+# Une caisse d'essai telle que le serveur la diffuse (heures ISO avec microsecondes) : départ commun 2,5 s
+# après le tirage, fin du maintien 2,5 + 10,2 + 4 + 4 = 20,7 s après
+TRIAL_CRATE = {
+    "id": "essai-0001", "trial": True, "rarity": "commune", "opened_at": "2026-12-05T20:00:00.000000+00:00",
+    "starts_at": "2026-12-05T20:00:02.500000+00:00", "ends_at": "2026-12-05T20:00:20.700000+00:00",
+}
+TRIAL_CLOCK = [100, 2500, 6000, 12699, 12701, 30000]  # heure de la page (serveur), ms après le tirage
+# Maintien en cours jusqu'à 10 000 (révélé à 6 000) ; l'ouverture suivante en retard de 8 s ou à l'heure
+HOLDS = [
+    {"holdUntil": 10000, "revealedAt": 6000, "late": 8000, "trial": False, "catchupMs": 3000, "minHoldMs": 1500},
+    {"holdUntil": 10000, "revealedAt": 6000, "late": 8000, "trial": True, "catchupMs": 3000, "minHoldMs": 1500},
+    {"holdUntil": 10000, "revealedAt": 6000, "late": 500, "trial": False, "catchupMs": 3000, "minHoldMs": 1500},
+    {"holdUntil": 0, "revealedAt": 0, "late": 8000, "trial": True, "catchupMs": 3000, "minHoldMs": 1500},
+]
 
 
 @pytest.fixture(scope="module")
@@ -40,6 +55,7 @@ def out() -> dict:
         "malus": catalogue, "times": TIMES, "geometries": GEOMETRIES, "stops": STOPS, "seed": 20261205,
         "draws": DRAWS, "gamesPerDay": 10, "pcts": [8.75, 10, 6, 0.5, 33.333, 100, 0],
         "slugs": ["légendaire", "commune", "rare", '<img src=x onerror="alert(1)">'],
+        "trialCrate": TRIAL_CRATE, "trialClock": TRIAL_CLOCK, "holds": HOLDS,
     }
     result = subprocess.run(
         [NODE, str(HARNESS), str(STAGE)], input=json.dumps(payload, sort_keys=True),
@@ -146,6 +162,51 @@ def test_hand_line_counts_the_overflow_and_the_deadline(out: dict):
     assert out["handLine"][4] == "Main : 4 fiches sur 2, dont 2 à jouer ou défausser au plus tard 1 h avant le départ."
     assert any("revenir à 2 au plus tard 1 h avant le départ" in rule for rule in malus.RULES["earn"])
 
+def test_trial_texts_caption_and_crate(out: dict):
+    """Caisse d'essai : « Essai » au lieu de « En direct », bandeau « ne compte pas », verdict « rien n'est
+    gagné », la sorte en titre et jamais de duo ni de numéro, « ESSAI » sur la caisse."""
+    trial = out["trial"]
+    assert trial["modeLabel"] == "Essai" and set(trial["modes"]) == {"demo", "live", "replay", "trial"}
+    texts = trial["texts"]
+    assert texts["label"] == "ESSAI" and texts["band"] == "Caisse d’essai · ne compte pas"
+    assert texts["verdict"] == "Essai · rien n’est gagné" and "ne bougent pas" in texts["verdictSub"]
+    caption = trial["caption"]
+    assert caption == {"kicker": "Essai de l’organisateur", "title": "🏮 Caisse de la revanche", "sub": texts["sub"]}
+    assert "Duo Rouge" not in json.dumps(caption, ensure_ascii=False) and "7" not in json.dumps(caption)
+    assert trial["captionEmpty"]["title"] == "📦 Caisse"
+    assert "cx-trial-stamp" in trial["svg"] and ">ESSAI</text>" in trial["svg"] and "REVANCHE" in trial["svg"]
+    assert "cx-trial-stamp" not in trial["svgReal"] and "ESSAI" not in trial["svgReal"]
+    # Apostrophes courbes dans les textes affichés (les espaces insécables : la typographie de la page)
+    for text in (*texts.values(), *caption.values()):
+        assert "'" not in text, text
+
+
+def test_trial_timing_common_start_and_no_ghost(out: dict):
+    """Toutes les pages calent l'essai sur l'horloge du serveur : départ commun (`starts_at`), fin commune
+    (`ends_at`) ; une page en retard entre dans l'animation (retard positif) ; une fois le tapis arrêté
+    partout (retard > intro + tapis + arrêt), l'essai est périmé : pas d'essai fantôme."""
+    opened = 1796500800000  # 2026-12-05T20:00:00Z
+    timing = {t["at"]: t for t in out["trial"]["timing"]}
+    for at, t in timing.items():
+        assert t["start"] == opened + 2500 and t["end"] == opened + 20700, t
+        assert t["late"] == at - 2500
+    assert [timing[at]["stale"] for at in TRIAL_CLOCK] == [False, False, False, False, True, True]
+    # Sans `starts_at` ni `ends_at` (ancien serveur) : départ au tirage, fin après le tapis et le maintien
+    fallback = out["trial"]["fallback"]
+    reel = sum(malus.CRATE_TIMING_MS[k] for k in ("intro_ms", "roll_ms", "settle_ms"))
+    assert fallback["start"] == opened and fallback["late"] == 0 and fallback["stale"] is False
+    assert fallback["end"] == opened + reel + malus.CRATE_TIMING_MS["legendary_hold_ms"]
+    assert out["trial"]["empty"]["late"] == 0 and out["trial"]["empty"]["stale"] is False
+
+
+def test_a_queued_trial_never_shortens_a_reveal(out: dict):
+    """Un spectateur en retard raccourcit le maintien pour rattraper une VRAIE caisse (1,5 s de révélation
+    au moins), jamais pour un essai : la révélation de la dernière vraie caisse reste entière."""
+    real_late, trial_late, real_on_time, nothing = out["holds"]
+    assert real_late == 6000 + 1500
+    assert trial_late == 10000 and real_on_time == 10000 and nothing == 0
+
+
 def test_front_wiring_of_the_crates():
     """Toasts globaux (jamais la fiche tirée), présence « devant la caisse », et la page Caisse qui coupe
     ces toasts (sa scène les montre sans rien dévoiler avant le tapis)."""
@@ -161,3 +222,12 @@ def test_front_wiring_of_the_crates():
         assert "card" not in handler  # le toast ne dit jamais quelle fiche est sortie
     caisse_js = (static / "caisse.js").read_text(encoding="utf-8")
     assert "App.mutedEvents.add('crate_opened')" in caisse_js and "App.mutedEvents.add('crates_ready')" in caisse_js
+    # Caisse d'essai : jouée par la page Caisse seulement (aucun toast ailleurs), en mode « trial »,
+    # jamais rejouée en retard (essai fantôme) ; la route de l'organisateur
+    # (le comportement : test_caisse_browser.py, essai périmé ignoré et départ commun dans Chromium)
+    for name in ("app.js", "home.js", "race-ui.js", "race-sections.js"):
+        assert not re.search(r"crate_trial", (static / name).read_text(encoding="utf-8")), name
+    handler = caisse_js[caisse_js.index("crate_trial: (d) => {"):]
+    handler = handler[:handler.index("},\n")]
+    assert "trialsSeen" in handler and "trialTiming(c).stale" in handler and "enqueue({ crate: c, trial: true })" in handler
+    assert "'/api/admin/crates/trial'" in caisse_js and "mode: 'trial'" in caisse_js

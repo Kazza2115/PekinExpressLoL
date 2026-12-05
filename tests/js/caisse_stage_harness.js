@@ -5,7 +5,13 @@
 //  - strips : pour chaque géométrie × arrêt, la position du tapis (départ, fin du roulement, arrêt
 //    final, monotonie, nombre de changements de tuile sous le portique, tuile finale) ;
 //  - demo : tirages de démonstration (générateur à graine) : tapis, gagnante, voisines, fréquences ;
-//  - formatPct, cardOdds (caisse de voyage), slug.
+//  - formatPct, cardOdds (caisse de voyage), slug ;
+//  - trial : textes de la caisse d'essai (mode, bandeau, verdict), sa légende (jamais de duo) et la caisse
+//    dessinée avec et sans le tampon « ESSAI » ;
+//  - timing : horaire d'un essai (data.trialCrate, payload du serveur) vu par des pages à différentes
+//    heures du serveur (data.trialClock) : départ, fin, retard, périmé ;
+//  - holds : fin du maintien avant l'ouverture suivante (data.holds : vraie caisse ou essai, en retard
+//    ou non).
 // Usage : node caisse_stage_harness.js <caisse-stage.js> < data.json
 'use strict';
 const path = require('path');
@@ -114,5 +120,18 @@ process.stdin.on('end', () => {
     slug: (data.slugs || []).map(CS.slug),
     ruleNote: ['garantie', 'plafond', 'une_par_duo', null, 'autre'].map((r) => CS.ruleNote(r, 3)),
     handLine: [[0, 2], [1, 2], [2, 2], [3, 2], [4, 2]].map(([n, max]) => CS.handLine(n, max)),
+    trial: {
+      texts: CS.TRIAL,
+      modeLabel: CS.MODE_LABEL.trial,
+      modes: Object.keys(CS.MODE_LABEL),
+      caption: CS.trialCaption({ kind: 'revanche', kind_emoji: '🏮', kind_name: 'Caisse de la revanche', team: { name: 'Duo Rouge' }, number: 7 }),
+      captionEmpty: CS.trialCaption(null),
+      svg: CS.crateSvg(1, 'revanche', CS.TRIAL.label, true),
+      svgReal: CS.crateSvg(2, 'revanche', 'N° 001'),
+      timing: (data.trialClock || []).map((at) => Object.assign({ at }, CS.trialTiming(data.trialCrate, Date.parse(data.trialCrate.opened_at) + at, T))),
+      fallback: CS.trialTiming({ opened_at: data.trialCrate.opened_at, rarity: 'légendaire' }, Date.parse(data.trialCrate.opened_at), T),
+      empty: CS.trialTiming(null, 0, T),
+    },
+    holds: (data.holds || []).map((h) => CS.queueHoldEnd(h)),
   }) + '\n');
 });

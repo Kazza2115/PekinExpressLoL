@@ -75,6 +75,7 @@
     <summary class="pe-fold-summary">Espace organisateur</summary>
     <div class="cx-org-body" id="cx-org-body">
       <p class="help">Ouvre les caisses une fois l'étape définitive et ton classement corrigé publié, au plus tard 2 h avant le départ suivant. Touche P pour projeter.</p>
+      {% if challenge.status != 'finished' %}<p class="help cx-org-trial">Pour tester avant la fin de l'étape 1 : « 🧪 Caisse d'essai », sous la scène (sorte au choix), joue le vrai déroulé sur tous les écrans ouverts sur cette page (ton PC, ton téléphone, ceux des joueurs), qui partent ensemble deux ou trois secondes après le clic. Le serveur tire la fiche avec les chances de base, mais rien n'est gardé : ni main, ni journal, ni compteur, ni Discord. Possible à tout moment de la course, sauf pendant une tournée et le temps de la révélation d'une caisse qui vient de s'ouvrir.</p>{% endif %}
     </div>
   </details>
   <button type="button" class="btn btn-primary cx-jump" id="cx-jump" hidden>📦 Une caisse s'ouvre : voir ↑</button>

@@ -4,7 +4,8 @@
   ouverte avec son tapis, pour « Revoir ») ;
 - organisateur (en-tête `X-Admin-Password`, comme la roue) : `GET /api/admin/crates`,
   `POST /api/admin/crates/prepare|open|cancel`, `PATCH /api/admin/crates/{id}` (en main, jouée,
-  défaussée). Le tirage a lieu côté serveur (`services.crates`).
+  défaussée), `POST /api/admin/crates/trial` (caisse d'essai : tirée et diffusée, jamais gardée).
+  Le tirage a lieu côté serveur (`services.crates`).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from sqlmodel import Session
 from app.api.deps import get_challenge, require_admin
 from app.db.models import Challenge
 from app.db.session import get_session
-from app.services import crates, race
+from app.services import crates, malus, race
 
 router = APIRouter()
 ADMIN = [Depends(require_admin)]
@@ -44,6 +45,10 @@ class StatusIn(BaseModel):
 
 class CancelIn(BaseModel):
     stage_number: int = Field(ge=1, le=50)
+
+
+class TrialIn(BaseModel):
+    kind: str = Field(default=malus.CRATE_TRAVEL, min_length=1, max_length=20)  # voyage | revanche | monument
 
 
 def _http_error(exc: ValueError) -> HTTPException:
@@ -96,6 +101,18 @@ async def open_crate(
     if payload["round"]["next"] is None:  # tournée finie : récapitulatif Discord après les animations
         background_tasks.add_task(crates.announce_round, payload["crate"]["stage_number"])
     return payload
+
+
+@router.post("/api/admin/crates/trial", dependencies=ADMIN)
+async def trial(body: TrialIn | None = None, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Caisse d'essai : tirée par le serveur (chances de base de la sorte) et diffusée à toutes les pages
+    /caisse (`crate_trial`, départ commun `starts_at`), sans rien écrire en base. 400 hors course par
+    étapes ou course finie, 409 pendant une tournée, tant qu'un autre essai passe encore ou que la
+    révélation d'une caisse qui vient de s'ouvrir n'est pas finie."""
+    try:
+        return crates.open_trial(session, body.kind if body is not None else malus.CRATE_TRAVEL)
+    except ValueError as exc:
+        raise _http_error(exc) from exc
 
 
 @router.patch("/api/admin/crates/{crate_id}", dependencies=ADMIN)

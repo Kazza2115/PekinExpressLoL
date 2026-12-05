@@ -76,6 +76,20 @@ saisissent dans un second volet replié, ou sur `/roue`, loin du projecteur.
    suivante », une par une, en direct (touche P pour projeter). Le récapitulatif part sur Discord à
    la fin. Au plus tard 2 h avant le départ suivant.
 
+**Tester la caisse avant la fin de l'étape 1** : sur la page **Caisse**, connecté (mot de passe
+Admin), choisis une sorte (voyage, revanche ou monument) sous la scène et clique « 🧪 Caisse
+d'essai ». Le serveur tire une fiche avec les chances de base de cette sorte et tous les écrans
+ouverts sur `/caisse` (ton PC, ton téléphone, ceux des joueurs) jouent le même tapis, ensemble :
+départ commun deux ou trois secondes après le clic (un écran qui reçoit l'essai en retard prend le
+tapis en route), arrêt au même instant sur la même fiche, avec « ESSAI » sur la caisse, le bandeau
+« Caisse d'essai · ne compte pas » et le verdict « Essai · rien n'est gagné ». Rien n'est gardé :
+ni caisse, ni main, ni journal, ni compteur de légendaires, ni Discord ; un écran ouvert après coup
+(ou qui reprend la connexion après la fin du tapis) ne la voit pas. Possible à tout moment de la
+course (inscriptions, duos tirés, étape en cours, entre deux étapes), sauf pendant une tournée
+(ouvre ou annule d'abord ses caisses) et le temps de la révélation d'une caisse qui vient de
+s'ouvrir. Une seule à la fois : le bouton revient quand l'essai est fini sur tous les écrans
+(environ 20 s), téléphone en mouvement réduit compris.
+
 **Un joueur abandonne en cours de course ?** Admin → Joueurs : désactive-le. Il reste rattaché à
 son duo (« remplacé ») : les parties qu'il a jouées avec son coéquipier restent comptées. Choisis
 ensuite son remplaçant dans l'éditeur du duo ; les parties du remplaçant avec le joueur resté

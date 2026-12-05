@@ -144,11 +144,14 @@ Caisses de fiches malus (`app/api/routes_crates.py`, détail au § 11) :
 | POST | `/api/admin/crates/open` | `{crate_id?}` (caisse attendue) | caisse ouverte, tournée, main, légendaires ; 409 si déjà ouverte ou rien à ouvrir ; 400 hors course |
 | PATCH | `/api/admin/crates/{crate_id}` | `{status: in_hand\|played\|discarded, target_team_id?, played_stage?}` | `{crate, public}` ; 404, 409, 400, 422 |
 | POST | `/api/admin/crates/cancel` | `{stage_number}` | `{stage_number, dropped, public}` ; 409 |
+| POST | `/api/admin/crates/trial` | `{kind?}` (`voyage` par défaut, `revanche`, `monument`) | caisse d'essai `{trial: true, crate, now}` (tapis compris, sans duo ni numéro ; `starts_at` départ commun, `ends_at` fin du maintien), rien d'écrit ; 409 pendant une tournée, tant que l'essai précédent passe (jusqu'à son `ends_at`, ≈ 20 s) ou que la révélation d'une caisse qui vient de s'ouvrir n'est pas finie (message avec le temps restant) ; 400 hors course, course finie ou sorte inconnue |
 
 `last_team_id` absent : la lanterne rouge du site ; présent et `null` : pas de lanterne rouge.
 `monument_team_ids` absent : les conquérants du site. Événements : `crates_ready` `{stage_number,
 city, total, added, next}`, `crate_opened` (la réponse de l'ouverture, tapis compris),
-`crate_updated` `{id, team_id, status}`, `crates_cancelled` `{stage_number, dropped}` ; la
+`crate_updated` `{id, team_id, status}`, `crates_cancelled` `{stage_number, dropped}`,
+`crate_trial` (la réponse de la caisse d'essai : jouée par les pages `/caisse` seulement, toutes au
+départ commun `starts_at`, jamais rejouée à l'arrivée d'un écran ni une fois son tapis arrêté) ; la
 réinitialisation passe par `challenge_reset`.
 
 ## 7. Intégration aux stats existantes (format `race`)
@@ -235,7 +238,9 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
   Admin.
 - **Caisse** (`/caisse`) : la caisse Fret Express. Ouverture en direct (tapis animé, organisateur
   aux commandes comme la roue), caisses de l'étape, mains publiques, chances, journal avec
-  « Revoir ». Démo dans la section malus de l'accueil et de `/regles`.
+  « Revoir ». Démo dans la section malus de l'accueil et de `/regles`. Hors tournée,
+  l'organisateur a « 🧪 Caisse d'essai » (sorte au choix) : tous les écrans de `/caisse` jouent
+  ensemble le même essai, marqué « ESSAI », sans rien garder (§ 11, Caisses).
 - **Admin** : section « Course » (format, barème, points mission/monument, parties par duo et
   par étape, contrôle des rangs, génération et édition des étapes) ; liens vers `/roue` et `/caisse`.
 - **Palmarès** : en format `race`, podium par points, vainqueurs d'étape et monuments conquis.
@@ -313,6 +318,30 @@ Toutes les arrivées distribuent, sauf la dernière. Un duo qui n'a pas joué l'
   caisses encore scellées de l'étape. Les mains sont publiques ; l'organisateur tient le registre
   (en main, jouée, défaussée) et les effets se contrôlent à la main. La réinitialisation efface
   les caisses.
+- **Caisse d'essai** (`crates.open_trial`, `POST /api/admin/crates/trial`, organisateur) : pour
+  tester le déroulé avant la fin de l'étape 1, ou à tout moment de la course sauf une fois finie.
+  Le serveur tire la fiche avec les chances **de base** de la sorte choisie (ni « une par duo », ni
+  plafond, ni garantie ; Sac à dos lesté retiré sans quota) et construit le tapis comme pour une
+  vraie caisse, puis publie `crate_trial` : toutes les pages `/caisse` ouvertes jouent le même tapis,
+  arrêté sur la même fiche. **Horaire fixé par le serveur** : `starts_at` (départ commun,
+  `TRIAL_LEAD_MS` = 2,5 s après le tirage, le temps qu'un relevé apporte l'essai aux autres pages) et
+  `ends_at` (fin du maintien : tapis, maintien de la rareté, plus `TRIAL_EXTRA_HOLD_MS` = 4 s). Chaque
+  page, organisateur compris, attend `starts_at` (caisse « ESSAI » et « Départ sur tous les écrans
+  dans un instant… »), d'après l'horloge du serveur ; une page qui reçoit l'essai en retard entre dans
+  l'intro ou le tapis au bon endroit (`play(crate, {elapsed})`), si bien que toutes s'arrêtent au même
+  instant ; la révélation reste jusqu'à `ends_at` partout (mouvement réduit compris), puis retour à
+  l'attente. **Rien n'est écrit** : ni caisse, ni main, ni journal, ni numéro, ni compteur de
+  légendaires, ni Discord ; `public_view` et `admin_view` ne bougent pas. À l'écran : mode « Essai »,
+  « ESSAI » sur la caisse, bandeau « Caisse d'essai · ne compte pas », aucun duo, verdict « Essai ·
+  rien n'est gagné ». Pas d'essai fantôme : un écran ouvert après coup ne le voit pas (le premier
+  relevé des événements ne rejoue rien) et un essai reçu après l'arrêt de son tapis (reconnexion,
+  onglet en veille) est ignoré. Une seule chose à la fois sur les écrans, refus 409 sinon : pendant
+  une tournée (caisses scellées : l'organisateur ouvre ou annule d'abord ses caisses), tant que la
+  révélation d'une caisse qui vient de s'ouvrir n'est pas finie (`opened_at` + tapis + maintien :
+  un essai n'écourte jamais la dernière vraie révélation ; dans la file d'une page, un essai attend
+  toujours le maintien entier) et tant que l'essai précédent passe (jusqu'à son `ends_at` : double
+  clic, PC et téléphone). Le bouton suit le même horaire (heure du serveur), donc il ne revient
+  jamais pour un 409, et le message du 409 donne le temps restant.
 - **Modèle `MalusCrate`** : `id`, `due_key` (unique, « s2:t5:base » ou « s2:t5:monument »),
   `stage_number`, `seq` (rang d'ouverture), `team_id` (clé étrangère `team.id`), `kind`
   (`voyage`|`revanche`|`monument`), `reason` (`played`|`last`|`monument`), `status`

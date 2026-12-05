@@ -1,8 +1,10 @@
 /* La caisse Fret Express : la scène (caisse, tapis, portique, révélation), partagée par la page
-   /caisse (ouvertures en direct, rediffusions) et la démo de la section malus (accueil, /regles).
+   /caisse (ouvertures en direct, rediffusions, caisses d'essai de l'organisateur) et la démo de la
+   section malus (accueil, /regles).
    Expose `window.CaisseStage` :
    - fonctions pures, testables sous node : easeOutCubic, easeInOutQuad, phaseAt, trackX, stripX,
-     tileUnder, demoCrate, cardOdds, formatPct, ruleNote, handLine ;
+     tileUnder, demoCrate, cardOdds, formatPct, ruleNote, handLine, trialCaption (et les textes TRIAL),
+     trialTiming et queueHoldEnd (la file de la page /caisse) ;
    - sound : son synthétisé (WebAudio, aucun fichier), coupé par défaut ;
    - mount(host, { mode, catalogue }) → scène { play(crate, opts), showIdle(info), setActions(html,
      handlers), setNext(text), setOrganizer(on), busy(), onBusyChange, destroy() } ;
@@ -23,7 +25,20 @@
   const LEGENDARY = 'légendaire';
   const SAC = 'sac_a_dos_leste'; // retiré des caisses quand le quota est désactivé
   const SOUND_KEY = 'pekin_caisse_son';
-  const MODE_LABEL = { demo: 'Démo', live: 'En direct', replay: 'Rediffusion' };
+  const MODE_LABEL = { demo: 'Démo', live: 'En direct', replay: 'Rediffusion', trial: 'Essai' };
+  /* Caisse d'essai (mode 'trial', page /caisse) : tirée par le serveur et jouée sur tous les écrans,
+     jamais gardée. Impossible à confondre avec une vraie caisse : « ESSAI » sur la caisse, bandeau,
+     verdict, aucun nom de duo, aucun numéro. */
+  const TRIAL = {
+    label: 'ESSAI',
+    band: 'Caisse d’essai · ne compte pas',
+    kicker: 'Essai de l’organisateur',
+    sub: 'Tirée par le serveur, avec les chances de base de la sorte',
+    verdict: 'Essai · rien n’est gagné',
+    verdictSub: 'Personne ne garde cette fiche : mains, journal et compteurs ne bougent pas.',
+    live: 'Caisse d’essai : ouverture en cours.',
+    soon: 'Départ sur tous les écrans dans un instant…',
+  };
 
   const esc = (v) => (v === null || v === undefined ? '' : String(v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'));
@@ -119,6 +134,41 @@
     const max = Math.max(0, Math.round(num(limit, 2)));
     if (n > max) return `Main : ${n} fiches sur ${max}, dont ${n - max} à jouer ou défausser au plus tard 1 h avant le départ.`;
     return `Main : ${plural(n, 'fiche')} sur ${max}.`;
+  }
+
+  /* La légende d'une caisse d'essai pendant son ouverture : jamais de duo ni de numéro, la sorte en titre. */
+  function trialCaption(crate) {
+    const c = crate || {};
+    return { kicker: TRIAL.kicker, title: `${c.kind_emoji || '📦'} ${c.kind_name || 'Caisse'}`, sub: TRIAL.sub };
+  }
+
+  /* Horaire d'une caisse d'essai, horloge du serveur (ms) : `start` (départ commun `starts_at`, à
+     défaut `opened_at`), `end` (fin du maintien `ends_at`, à défaut tapis + maintien), `late` (retard
+     de cette page sur le départ, `serverNow` − start) et `stale` : son tapis est déjà arrêté partout,
+     la page ne la joue pas (pas d'essai fantôme après une reconnexion ou un onglet en veille). */
+  function trialTiming(crate, serverNow, timing) {
+    const T = timingOf(timing);
+    const c = crate || {};
+    const reel = T.intro_ms + T.roll_ms + T.settle_ms;
+    let start = Date.parse(c.starts_at || '');
+    if (isNaN(start)) start = Date.parse(c.opened_at || '');
+    let end = Date.parse(c.ends_at || '');
+    if (isNaN(end) && !isNaN(start)) end = start + reel + (c.rarity === LEGENDARY ? T.legendary_hold_ms : T.hold_ms);
+    const late = isNaN(start) ? 0 : num(serverNow, 0) - start;
+    return { start, end, late, stale: late > reel };
+  }
+
+  /* File de la page /caisse : quand animer l'ouverture suivante (ms, horloge locale). o = { holdUntil
+     (fin du maintien de la révélation montrée, 0 : aucune), revealedAt, late (retard de la page sur
+     l'ouverture suivante, ms), trial (l'ouverture suivante est un essai), catchupMs, minHoldMs }.
+     Le maintien entier ; raccourci (`minHoldMs` de révélation au moins) seulement pour une VRAIE
+     caisse en retard de plus de `catchupMs` : une caisse d'essai attend toujours la fin du maintien,
+     elle n'écourte jamais une révélation. */
+  function queueHoldEnd(o) {
+    const until = num(o && o.holdUntil, 0);
+    if (!until) return 0;
+    if (o.trial || !(num(o.late, 0) > num(o.catchupMs, 3000))) return until;
+    return Math.min(until, num(o.revealedAt, 0) + num(o.minHoldMs, 1500));
   }
 
   /* fr-FR, 2 décimales au plus : 8.75 → « 8,75 », 8 → « 8 », 10.5 → « 10,5 ». */
@@ -381,7 +431,7 @@
   /* ------------------------------------------------------------------ */
   /* La caisse (SVG en ligne, sans image)                                 */
   /* ------------------------------------------------------------------ */
-  function crateSvg(id, kind, label) {
+  function crateSvg(id, kind, label, trial) {
     const k = kind === 'revanche' || kind === 'monument' ? kind : 'voyage';
     const gold = k === 'monument';
     const plank = (y, h, g) => `<rect x="22" y="${y}" width="216" height="${h}" rx="3" fill="url(#cx-wood${g}-${id})" stroke="#3a2410" stroke-width="2"/>
@@ -392,6 +442,12 @@
     const corner = gold ? '#f0c45e' : '#d4a94a';
     const lantern = k === 'revanche'
       ? `<g transform="translate(70 123)"><rect x="-3" y="-8" width="6" height="2.5" rx="1" fill="#6b4e14"/><ellipse cx="0" cy="0" rx="6.5" ry="6" fill="#d63a2a" stroke="#7a1f14" stroke-width="0.8"/><path d="M-6 0 h12 M-4.5 -3.6 h9 M-4.5 3.6 h9" stroke="rgba(255,214,140,0.55)" stroke-width="0.7"/><rect x="-3" y="5.5" width="6" height="2.5" rx="1" fill="#6b4e14"/><path d="M0 8 v4" stroke="#e5b64d" stroke-width="1.2"/></g>`
+      : '';
+    // Caisse d'essai : un grand tampon « ESSAI » en travers de la caisse
+    const trialStamp = trial
+      ? `<g class="cx-trial-stamp" transform="translate(130 146) rotate(-12)"><rect x="-86" y="-25" width="172" height="50" rx="6" fill="rgba(26,14,40,0.84)" stroke="#c9a2ff" stroke-width="4"/>
+          <rect x="-78" y="-17" width="156" height="34" rx="3" fill="none" stroke="#c9a2ff" stroke-width="1.5" stroke-dasharray="6 4"/>
+          <text y="11" text-anchor="middle" font-size="30" font-weight="900" textLength="116" lengthAdjust="spacingAndGlyphs" fill="#dcc2ff">${esc(TRIAL.label)}</text></g>`
       : '';
     return `<svg viewBox="0 0 260 232" role="presentation" focusable="false" aria-hidden="true">
       <defs>
@@ -418,7 +474,7 @@
         <g transform="translate(70 92) rotate(-4)"><rect x="-34" y="-14" width="68" height="28" rx="2" fill="#f3ead6" stroke="#c9b48a"/>
           <text y="-1" text-anchor="middle" font-size="8.5" font-weight="800" textLength="58" lengthAdjust="spacingAndGlyphs" fill="#5a4630">PÉKIN EXPRESS</text>
           <text y="10" text-anchor="middle" font-size="9" font-weight="700" fill="#5a4630" class="cx-label-no">${esc(label)}</text></g>
-        ${lantern}
+        ${lantern}${trialStamp}
         <path d="M14 60 h18 v8 h-10 v10 h-8z M246 60 h-18 v8 h10 v10 h8z M14 220 h18 v-8 h-10 v-10 h-8z M246 220 h-18 v-8 h10 v-10 h8z" fill="${corner}" stroke="#6b4e14" stroke-width="1.2"/>
       </g>
       <g class="cx-lid">
@@ -496,6 +552,7 @@
         <span class="chip cx-next" hidden></span>
         <button type="button" class="btn btn-ghost btn-sm cx-sound" aria-pressed="false"><span class="cx-sound-icon" aria-hidden="true">🔇</span><span class="cx-sound-label">Son coupé</span></button>
       </div>
+      <p class="cx-band" hidden><span class="cx-band-text"><span aria-hidden="true">🧪 </span>${esc(TRIAL.band)}</span></p>
       <div class="cx-body">
         <div class="cx-caption">
           <span class="cx-cap-kicker"></span>
@@ -516,7 +573,7 @@
     </section>`;
     const q = (sel) => host.querySelector(sel);
     const el = {
-      section: q('.cx-stage'), mode: q('.cx-mode'), next: q('.cx-next'), sound: q('.cx-sound'),
+      section: q('.cx-stage'), mode: q('.cx-mode'), next: q('.cx-next'), sound: q('.cx-sound'), band: q('.cx-band'),
       soundIcon: q('.cx-sound-icon'), soundLabel: q('.cx-sound-label'),
       kicker: q('.cx-cap-kicker'), title: q('.cx-cap-title'), sub: q('.cx-cap-sub'), odds: q('.cx-odds-mini'),
       note: q('.cx-cap-note'), status: q('.cx-cap-status'), crate: q('.cx-crate'), win: q('.cx-window'),
@@ -614,9 +671,9 @@
 
     const now = () => ((W.performance && W.performance.now) ? W.performance.now() : Date.now());
 
-    function setKind(kind, label) {
+    function setKind(kind, label, trial) {
       el.section.dataset.kind = kind || 'voyage';
-      el.crate.innerHTML = crateSvg(n, kind, label);
+      el.crate.innerHTML = crateSvg(n, kind, label, trial);
     }
     function setTeamColor(color) {
       if (color && /^#[0-9a-f]{3,8}$/i.test(color)) el.section.style.setProperty('--team-color', color);
@@ -638,6 +695,7 @@
       el.section.dataset.mode = m;
       el.mode.className = `chip cx-mode is-${m}`;
       el.mode.textContent = MODE_LABEL[m];
+      el.band.hidden = m !== 'trial'; // le bandeau « Caisse d'essai · ne compte pas »
     }
     function clearReveal() {
       el.reveal.hidden = true;
@@ -689,7 +747,7 @@
       delete el.section.dataset.rarity;
       el.section.classList.remove('is-legendary-glow');
       setTeamColor(info.team && info.team.color);
-      setKind(info.kind || 'voyage', info.label || (baseMode === 'demo' ? 'DÉMO' : 'N° ???'));
+      setKind(info.kind || 'voyage', info.label || (baseMode === 'demo' ? 'DÉMO' : 'N° ???'), el.section.dataset.mode === 'trial');
       setCaption({
         kicker: info.kicker, title: info.title, team: info.team && info.team.name, sub: info.sub,
         odds: info.odds, note: info.note, noteGold: info.noteGold,
@@ -786,6 +844,9 @@
       if (c.mode === 'demo') {
         verdict = 'Démo · rien n’est gagné';
         sub = 'C’était pour voir : les vraies caisses s’ouvrent à l’arrivée des étapes.';
+      } else if (c.mode === 'trial') {
+        verdict = TRIAL.verdict;
+        sub = TRIAL.verdictSub;
       } else {
         verdict = `${c.mode === 'replay' ? 'Rediffusion · ' : ''}Pour <strong>${esc(team)}</strong>`;
         const hand = o.hand;
@@ -795,12 +856,12 @@
           sub = `Caisse n° ${String(crate.number).padStart(3, '0')}${crate.city ? `, à l’arrivée de ${crate.city}` : ''}.`;
         }
       }
-      const verdictHtml = c.mode === 'demo' ? esc(verdict) : verdict;
+      const verdictHtml = c.mode === 'demo' || c.mode === 'trial' ? esc(verdict) : verdict;
       return `${legendary ? '<span class="cx-rays" aria-hidden="true"></span>' : ''}
         <div class="cx-verdict-col">
           <span class="cx-stamp is-${r}">${esc(stamp)}</span>
           <p class="cx-verdict">${verdictHtml}</p>
-          ${crate.rule === 'garantie' ? '<p class="cx-guarantee">★ Garantie : aucune légendaire n’était encore sortie.</p>' : ''}
+          ${crate.rule === 'garantie' && c.mode !== 'trial' ? '<p class="cx-guarantee">★ Garantie : aucune légendaire n’était encore sortie.</p>' : ''}
           ${sub ? `<p class="cx-verdict-sub">${esc(sub)}</p>` : ''}
         </div>
         <div class="cx-prize is-${r}">
@@ -869,7 +930,9 @@
       const card = parts.byKey[crate.card_key] || unknownCard(crate.card_key);
       const what = `${card.name}, fiche ${rarityLabel(card, parts.labels, crate.rarity).toLowerCase()}.`;
       const team = teamName(crate, c.opts);
-      el.live.textContent = c.mode === 'demo' ? `Démo : ${what}` : `${c.mode === 'replay' ? 'Rediffusion : ' : ''}${team} obtient ${what}`;
+      if (c.mode === 'demo') el.live.textContent = `Démo : ${what}`;
+      else if (c.mode === 'trial') el.live.textContent = `Essai, rien n’est gagné : ${what}`;
+      else el.live.textContent = `${c.mode === 'replay' ? 'Rediffusion : ' : ''}${team} obtient ${what}`;
       // Téléphone : la révélation passe sous le tapis ; on la montre si la scène était à l'écran
       const narrow = W.matchMedia && W.matchMedia('(max-width: 640px)').matches;
       if (narrow && wasVisible && prize && prize.scrollIntoView) {
@@ -881,27 +944,32 @@
     }
 
     /* Joue une ouverture : `crate` = vue complète (tapis compris) ; opts = { mode: 'live' | 'replay' |
-       'demo', team, hand, caption: { kicker, title, sub } }. Résolue à la révélation (ou à
-       l'interruption par une autre ouverture : { interrupted: true }). */
+       'demo' | 'trial', team, hand, caption: { kicker, title, sub }, elapsed }. Résolue à la révélation
+       (ou à l'interruption par une autre ouverture : { interrupted: true }). En mode 'trial' (caisse
+       d'essai) : ni duo, ni numéro, ni main ; « ESSAI » sur la caisse et le bandeau « ne compte pas ».
+       `elapsed` (ms) : l'animation est déjà partie ailleurs depuis ce temps (départ commun d'un
+       essai) ; la page entre dans l'intro ou le tapis au bon endroit et s'arrête en même temps. */
     function play(crate, opts) {
       opts = opts || {};
       stop(true);
       clearReveal();
       const mode = MODE_LABEL[opts.mode] ? opts.mode : baseMode;
-      const c = { crate: crate || {}, opts, mode, t0: now(), revealed: false };
+      const skip = Math.max(0, Math.min(num(opts.elapsed, 0), T.intro_ms + T.roll_ms + T.settle_ms));
+      const c = { crate: crate || {}, opts, mode, t0: now() - skip, revealed: false };
       current = c;
       shown = null;
       setMode(mode);
       const s = el.section;
       s.dataset.kind = c.crate.kind || 'voyage';
       s.dataset.rarity = slug(c.crate.rarity || 'commune');
-      const team = opts.team || c.crate.team || null;
-      setTeamColor(mode === 'demo' ? null : team && team.color);
-      const label = mode === 'demo' ? 'DÉMO' : c.crate.number ? `N° ${String(c.crate.number).padStart(3, '0')}` : 'N° ???';
-      setKind(c.crate.kind, label);
-      const cap = opts.caption || {};
+      const trial = mode === 'trial';
+      const team = trial ? null : opts.team || c.crate.team || null;
+      setTeamColor(mode === 'demo' || trial ? null : team && team.color);
+      const label = mode === 'demo' ? 'DÉMO' : trial ? TRIAL.label : c.crate.number ? `N° ${String(c.crate.number).padStart(3, '0')}` : 'N° ???';
+      setKind(c.crate.kind, label, trial);
+      const cap = Object.assign(trial ? trialCaption(c.crate) : {}, opts.caption || {});
       const where = c.crate.stage_number ? ` · étape ${c.crate.stage_number}${c.crate.city ? `, ${c.crate.city}` : ''}` : '';
-      const rule = mode === 'demo' ? null : ruleNote(c.crate.rule, parts.legendaryMax);
+      const rule = mode === 'demo' || trial ? null : ruleNote(c.crate.rule, parts.legendaryMax);
       setCaption({
         kicker: cap.kicker || 'Caisse pour',
         title: cap.title,
@@ -911,7 +979,9 @@
         note: rule && rule.note, noteGold: rule && rule.gold,
       });
       buildTrack(c.crate);
-      el.live.textContent = mode === 'demo' ? 'Caisse de démo : ouverture en cours.' : `Caisse pour ${teamName(c.crate, opts) || 'un duo'} : ouverture en cours.`;
+      if (mode === 'demo') el.live.textContent = 'Caisse de démo : ouverture en cours.';
+      else if (trial) el.live.textContent = TRIAL.live;
+      else el.live.textContent = `Caisse pour ${teamName(c.crate, opts) || 'un duo'} : ouverture en cours.`;
       const promise = new Promise((resolve) => { c.resolve = resolve; });
       quiet(true);
       if (api.onBusyChange) api.onBusyChange(true);
@@ -928,7 +998,7 @@
         return promise;
       }
       const g = ensureGeo();
-      if (g) setX(stripX(c.crate, 0, g, T));
+      if (g) setX(stripX(c.crate, skip, g, T));
       c.phase = null;
       c.raf = W.requestAnimationFrame(() => frame(c));
       // Onglet caché en cours de route : pas d'image, mais la révélation arrive quand même
@@ -937,7 +1007,7 @@
         if (current !== c || c.revealed) return;
         if (doc && doc.hidden) reveal(c);
         else c.backup = setTimeout(backup, 500);
-      }, total + 200);
+      }, Math.max(0, total - skip) + 200);
       return promise;
     }
 
@@ -1031,8 +1101,9 @@
   }
 
   W.CaisseStage = {
-    TIMING, REEL,
+    TIMING, REEL, TRIAL, MODE_LABEL,
     easeOutCubic, easeInOutQuad, phaseAt, trackX, stripX, tileUnder, demoCrate, cardOdds, formatPct, slug, ruleNote, handLine,
+    trialCaption, trialTiming, queueHoldEnd,
     timingOf, crateSvg, sound, mount, mountAll,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

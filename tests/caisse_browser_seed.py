@@ -1,17 +1,19 @@
 """Base de démo pour tests/test_caisse_browser.py, construite dans un processus à part (la base de
 l'application est choisie à l'import) : course de 5 étapes commencée il y a 3 soirs (étapes 1 à 3
 définitives), 12 joueurs démo, 6 duos, des parties en duo à l'étape 1 pour chaque duo.
-Usage : python -m tests.caisse_browser_seed <chemin.db> <mot de passe admin>"""
+Avec `live` : l'étape 1 est EN COURS (commencée il y a 2 h, finie dans 2 h ; les suivantes, les soirs
+d'après) : aucune caisse n'est due, pour la caisse d'essai.
+Usage : python -m tests.caisse_browser_seed <chemin.db> <mot de passe admin> [live]"""
 
 from __future__ import annotations
 
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 
-def main(db: Path, password: str) -> None:
+def main(db: Path, password: str, live: bool = False) -> None:
     os.environ.update(
         DEMO_MODE="1", ADMIN_PASSWORD=password, DATABASE_URL=f"sqlite:///{db}", PEKIN_DISABLE_POLLER="1",
         CHALLENGE_START="", CHALLENGE_END="", DISCORD_WEBHOOK_URL="", KLIPY_API_KEY="", DISCORD_GIF_START="off",
@@ -37,8 +39,12 @@ def main(db: Path, password: str) -> None:
     riot_pkg._api = DemoRiotClient(start_chance=0.0, rng=random.Random(7))
     with TestClient(app) as client:
         ok(client.patch("/api/admin/race", headers=headers, json={"format": "race", "duo_rank_check": False, "games_per_day": 4}))
-        first = (date.today() - timedelta(days=3)).isoformat()
+        first = (date.today() + timedelta(days=1) if live else date.today() - timedelta(days=3)).isoformat()
         ok(client.post("/api/admin/race/stages/generate", headers=headers, json={"first_date": first, "count": 5}))
+        if live:  # l'étape 1 en cours : ni provisoire, ni définitive
+            now = datetime.now(timezone.utc).replace(microsecond=0)
+            window = {"starts_at": (now - timedelta(hours=2)).isoformat(), "ends_at": (now + timedelta(hours=2)).isoformat()}
+            ok(client.patch("/api/admin/race/stages/1", headers=headers, json=window))
         ok(client.post("/api/demo/fill"))
         ok(client.post("/api/admin/draw", headers=headers, json={}))
         ok(client.post("/api/admin/challenge/start", headers=headers, json={}))
@@ -64,4 +70,4 @@ def main(db: Path, password: str) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(), sys.argv[2])
+    main(Path(sys.argv[1]).resolve(), sys.argv[2], live=sys.argv[3:4] == ["live"])

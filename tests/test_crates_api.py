@@ -26,6 +26,7 @@ ADMIN_ROUTES = (
     ("post", "/api/admin/crates/open", {}),
     ("patch", "/api/admin/crates/1", {"status": "played"}),
     ("post", "/api/admin/crates/cancel", {"stage_number": 1}),
+    ("post", "/api/admin/crates/trial", {"kind": "voyage"}),
 )
 
 

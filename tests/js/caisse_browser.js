@@ -63,6 +63,8 @@ async function main() {
     await org.waitForSelector('.cx-stage [data-cx-action="open"]:not([disabled])', { timeout: 15000 });
     await specA.waitForTimeout(800);
     result.idle = { a: await stateOf(specA), b: await stateOf(specB) };
+    // Tournée en cours : pas de caisse d'essai chez l'organisateur (elle attend la fin de la tournée)
+    result.trialButtons = await org.evaluate(() => document.querySelectorAll('[data-cx-action="trial"], #cx-trial-kind').length);
     const [resp] = await Promise.all([
       org.waitForResponse((r) => r.url().includes('/api/admin/crates/open') && r.request().method() === 'POST'),
       org.click('.cx-stage [data-cx-action="open"]'),

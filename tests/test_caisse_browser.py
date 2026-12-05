@@ -1,9 +1,11 @@
 """La caisse Fret Express dans un vrai navigateur (Chromium via Playwright, harnais node) : l'organisateur
 ouvre une vraie caisse (API) et, sur deux onglets spectateurs, le tapis s'arrête sous le portique sur la
 fiche tirée par le serveur ; mouvement réduit ; aucun défilement horizontal à 390 px (/caisse et démo de
-l'accueil, qui n'écrit rien) ; légendaire de démo entière dans sa scène en mode présentation.
+l'accueil, qui n'écrit rien) ; légendaire de démo entière dans sa scène en mode présentation. Caisse
+d'essai, l'étape 1 encore en cours : l'organisateur la lance, chaque écran (bureau, téléphone, son
+téléphone) joue le même tapis, arrêté sur la même fiche, marqué ESSAI, et rien ne change.
 
-Lance un vrai serveur (uvicorn, mode démo, base temporaire). Ignoré sans node, Playwright ou Chromium."""
+Lance de vrais serveurs (uvicorn, mode démo, bases temporaires). Ignoré sans node, Playwright ou Chromium."""
 
 from __future__ import annotations
 
@@ -14,14 +16,20 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
+from app.services import crates, malus
+
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
 HARNESS = Path(__file__).with_name("js") / "caisse_browser.js"
+TRIAL_HARNESS = Path(__file__).with_name("js") / "caisse_trial_browser.js"
 PASSWORD = "test-caisse-pw"
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node introuvable : test navigateur ignoré")
@@ -42,13 +50,25 @@ def _call(base: str, method: str, path: str, body: dict | None = None) -> dict:
         return json.loads(response.read() or b"{}")
 
 
-@pytest.fixture(scope="module")
-def caisse_server(tmp_path_factory: pytest.TempPathFactory):
-    """Serveur réel : course commencée il y a 3 soirs, 6 duos, étape 1 jouée et définitive."""
+def _status(base: str, method: str, path: str, body: dict | None = None) -> int:
+    try:
+        _call(base, method, path, body)
+    except urllib.error.HTTPError as exc:
+        return exc.code
+    return 200
+
+
+def _plain(text: str | None) -> str:
+    """Texte affiché, espaces insécables (typographie française) ramenées à des espaces."""
+    return (text or "").replace("\u00a0", " ").replace("\u202f", " ")
+
+
+@contextmanager
+def _server(db: Path, *seed_args: str) -> Iterator[str]:
+    """Serveur réel (uvicorn) sur une base de démo construite par `tests.caisse_browser_seed`."""
     port = _free_port()
-    db = tmp_path_factory.mktemp("caisse") / "caisse.db"
     seed = subprocess.run(
-        [sys.executable, "-m", "tests.caisse_browser_seed", str(db), PASSWORD],
+        [sys.executable, "-m", "tests.caisse_browser_seed", str(db), PASSWORD, *seed_args],
         cwd=ROOT, capture_output=True, text=True, timeout=180, check=False,
     )
     assert seed.returncode == 0, seed.stderr[-2000:]
@@ -73,8 +93,6 @@ def caisse_server(tmp_path_factory: pytest.TempPathFactory):
                 if proc.poll() is not None or time.monotonic() > deadline:
                     pytest.fail("le serveur de test n'a pas démarré")
                 time.sleep(0.2)
-        prepared = _call(base, "POST", "/api/admin/crates/prepare", {"stage_number": 1})
-        assert prepared["public"]["round"]["total"] >= 6
         yield base
     finally:
         proc.terminate()
@@ -82,6 +100,22 @@ def caisse_server(tmp_path_factory: pytest.TempPathFactory):
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+@pytest.fixture(scope="module")
+def caisse_server(tmp_path_factory: pytest.TempPathFactory):
+    """Course commencée il y a 3 soirs, 6 duos, étape 1 jouée et définitive : sa tournée est préparée."""
+    with _server(tmp_path_factory.mktemp("caisse") / "caisse.db") as base:
+        prepared = _call(base, "POST", "/api/admin/crates/prepare", {"stage_number": 1})
+        assert prepared["public"]["round"]["total"] >= 6
+        yield base
+
+
+@pytest.fixture(scope="module")
+def trial_server(tmp_path_factory: pytest.TempPathFactory):
+    """Course en cours, 6 duos, étape 1 EN COURS (pas terminée) : aucune vraie caisse n'est due."""
+    with _server(tmp_path_factory.mktemp("essai") / "essai.db", "live") as base:
+        yield base
 
 
 def test_crate_opening_in_a_real_browser(caisse_server: str):
@@ -93,6 +127,9 @@ def test_crate_opening_in_a_real_browser(caisse_server: str):
     if out.get("skip"):
         pytest.skip(out["skip"])
     assert out["errors"] == []
+    # Tournée en cours : pas de caisse d'essai (ni bouton, ni route : elle attend la fin de la tournée)
+    assert out["trialButtons"] == 0
+    assert _status(caisse_server, "POST", "/api/admin/crates/trial", {"kind": "voyage"}) == 409
 
     # 1. Ouverture en direct : le serveur tire, les deux onglets montrent la même fiche
     server = out["server"]
@@ -130,3 +167,97 @@ def test_crate_opening_in_a_real_browser(caisse_server: str):
         assert fit["present"] is True and fit["legendary"] is True, fit
         assert fit["scrollHeight"] <= fit["clientHeight"] + 1 and fit["prizeInside"], fit
         assert fit["gate"]["rarity"] == "legendaire" and fit["gate"]["index"] == "56", fit
+
+
+def test_trial_crate_in_a_real_browser(trial_server: str):
+    """L'organisateur lance une caisse d'essai pendant l'étape 1 : tous les écrans jouent le même tapis,
+    arrêté sur la même fiche, marqué ESSAI ; tournée, mains, journal et compteurs ne bougent pas ; un
+    spectateur arrivé après ne voit aucun essai ; puis la scène revient à l'attente."""
+    stages = _call(trial_server, "GET", "/api/race")["stages"]
+    assert stages[0]["status"] == "live"  # l'étape 1 n'est pas terminée
+    before = _call(trial_server, "GET", "/api/crates")
+    result = subprocess.run(
+        [NODE, str(TRIAL_HARNESS), trial_server, PASSWORD], capture_output=True, text=True, timeout=300, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    if out.get("skip"):
+        pytest.skip(out["skip"])
+    assert out["errors"] == []
+    teams = out["teams"]
+    assert len(teams) == 6 and out["spectatorButtons"] == 0
+    assert out["options"] == ["voyage", "revanche", "monument"]
+    assert out["idle"]["desk"]["mode"] == "live" and out["idle"]["desk"]["band"] is None
+
+    # Le serveur tire (la sorte choisie), une seule requête malgré le double clic, bouton « Ça roule… »
+    server = out["server"]
+    assert server["status"] == 200 and server["trial"] is True and server["kind"] == "revanche"
+    assert server["team"] is None and server["number"] is None and server["reel56"] == server["card_key"]
+    assert out["trialRequests"] == 1
+    assert out["orgBusy"] == {"disabled": True, "text": "Ça roule…"} and out["orgPhoneBusy"]["disabled"] is True
+    assert out["startedAfter"] <= 7500  # relevé des événements toutes les 5 s, plus la marge
+    # Départ commun fixé par le serveur ; en attendant, la caisse ESSAI chez l'organisateur
+    assert server["starts_at"] - server["opened_at"] == crates.TRIAL_LEAD_MS
+    waiting = out["orgWaiting"]
+    assert waiting["mode"] == "trial" and waiting["state"] == "idle" and waiting["stamp"] is True, waiting
+    assert _plain(waiting["band"]) == "🧪 Caisse d’essai · ne compte pas" and waiting["label"] == "ESSAI", waiting
+
+    # Impossible à confondre avec une vraie caisse : mode « Essai », bandeau, « ESSAI » sur la caisse, pas de duo
+    for moment in (out["intro"], out["rolling"]["desk"], *out["reveal"].values()):
+        assert moment["mode"] == "trial" and moment["chip"] == "Essai" and moment["kind"] == "revanche", moment
+        assert _plain(moment["band"]) == "🧪 Caisse d’essai · ne compte pas" and moment["dashed"] == "dashed", moment
+        assert moment["label"] == "ESSAI" and moment["stamp"] is True, moment
+        assert moment["title"] == "🏮 Caisse de la revanche" and moment["kicker"] == "Essai de l’organisateur", moment
+        assert not any(team in json.dumps(moment, ensure_ascii=False) for team in teams), moment
+    assert _plain(out["rolling"]["board"]["status"]) == "🧪 Essai en cours"
+
+    # Tous ensemble : personne ne part avant le départ commun ; la page dont le relevé est revenu en
+    # retard entre dans le tapis ; révélation au même instant partout (mouvement réduit : tout de suite)
+    sync = out["sync"]
+    assert sync["orgIdleBeforeStart"] is True
+    for who in ("desk", "phone", "org", "cutShort"):
+        assert sync["start"][who]["at"] >= -80, (who, sync)
+    assert sync["start"]["org"]["state"] == "intro" and sync["start"]["cutShort"]["state"] == "roll", sync
+    reel = crates.REEL_MS
+    reveals = [sync["reveal"][who] for who in ("desk", "phone", "org", "cutShort")]
+    assert all(reel - 100 <= at <= reel + 500 for at in reveals), sync
+    assert max(reveals) - min(reveals) <= 400, sync
+    # Mouvement réduit : la caisse fermée 600 ms dès le départ (ou dès la réception), puis la fiche
+    assert 500 <= sync["reveal"]["orgPhone"] <= 6000 and out["phoneReveal"] == sync["reveal"]["orgPhone"], sync
+
+    # Même tapis, même fiche, sous le portique, sur les cinq écrans
+    for who, gate in out["gates"].items():
+        assert gate["index"] == "56" and gate["winner"] is True and gate["key"] == server["card_key"], (who, gate)
+        assert abs(gate["markerCenter"] - gate["windowCenter"]) <= 2, (who, gate)
+    name = malus.get_card(server["card_key"]).name
+    for who, reveal in out["reveal"].items():
+        assert _plain(reveal["verdict"]) == "Essai · rien n’est gagné" and reveal["prize"] == name, (who, reveal)
+        assert "ne bougent pas" in _plain(reveal["verdictSub"]), (who, reveal)
+
+    # Rien ne change : tournée, mains, journal, chances, état de l'API ; les spectateurs n'écrivent rien
+    assert out["unchanged"] == {"desk": [], "phone": []}
+    assert out["writes"] == [[], [], [], []]  # les quatre spectateurs
+    after = _call(trial_server, "GET", "/api/crates")
+    assert {**after, "now": None} == {**before, "now": None}
+
+    # 390 px : pas de défilement horizontal ; un spectateur en retard ne voit pas d'essai fantôme
+    assert out["rolling"]["phoneOverflow"] <= 0 and out["phoneOverflow"] <= 0
+    late = out["late"]
+    assert late["state"] == "idle" and late["mode"] == "live" and late["band"] is None and late["label"] != "ESSAI"
+    # Relevé revenu après la fin du tapis (réseau perdu, onglet en veille) : l'essai périmé n'est pas joué
+    cut = out["cutLong"]
+    assert not any(e["mode"] == "trial" for e in cut["log"]), cut["log"]
+    assert cut["stage"]["mode"] == "live" and cut["stage"]["band"] is None
+    # Après le maintien : retour à l'attente, et le bouton revient chez l'organisateur
+    back = out["backToIdle"]
+    assert back["desk"]["mode"] == "live" and back["desk"]["band"] is None and back["desk"]["verdict"] is None
+    assert back["board"]["api"] == out["rolling"]["board"]["api"]
+    assert out["orgReady"] == "🧪 Caisse d’essai"
+    # Le bouton revient à la fin commune de l'essai, même en mouvement réduit, jamais avant : l'essai
+    # suivant, lancé à cet instant depuis le téléphone, est accepté et passe partout
+    for who in ("org", "phone"):
+        assert -80 <= out["ready"][who] <= 1500, out["ready"]
+    second = out["second"]
+    assert second["status"] == 200 and second["sinceReady"] <= 3000, second
+    assert second["gate"]["index"] == "56" and second["gate"]["key"] == second["card_key"], second
+    assert second["orgBusy"] is True

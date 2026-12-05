@@ -7,7 +7,16 @@
    d'animation n'est dévoilée nulle part avant le tapis. L'organisateur suit le même rythme que les
    spectateurs (son bouton attend la fin du maintien), et un spectateur en retard raccourcit son
    maintien pour le rattraper. Le résultat est tiré par le serveur (POST /api/admin/crates/open) : la
-   scène ne fait que le montrer. */
+   scène ne fait que le montrer.
+   Caisse d'essai (« 🧪 Caisse d'essai », organisateur, hors tournée) : POST /api/admin/crates/trial,
+   puis l'événement `crate_trial` ; elle passe dans la même file que les vraies (après le maintien
+   entier de la révélation en cours, jamais écourtée pour un essai), en mode 'trial', et ne touche ni
+   à l'état (tournée, mains, journal, compteurs) ni au chiffre « à ouvrir ». Toutes les pages partent
+   ensemble à son `starts_at` (horloge du serveur ; une page en retard entre dans le tapis au bon
+   endroit) et la révélation reste jusqu'à son `ends_at`, puis la scène revient à l'attente. Un essai
+   reçu trop tard (tapis arrêté partout) n'est pas joué : pas d'essai fantôme. Le bouton d'essai suit
+   l'horloge du serveur (fin de l'essai, fin de la révélation d'une vraie caisse), comme le serveur
+   qui refuse avant (409). */
 (function () {
   'use strict';
   const App = window.App;
@@ -42,6 +51,10 @@
   const FRESH_MS = T.intro_ms + T.roll_ms + T.settle_ms;
   const MIN_HOLD_MS = 1500; // révélation montrée au moins 1,5 s, même pour rattraper un retard
   const CATCHUP_MS = 3000; // spectateur en retard de plus de 3 s sur l'ouverture : maintien raccourci
+  const TRIAL_EXTRA_MS = 4000; // essai sans `ends_at` : la révélation reste 4 s de plus (aucune main ne reçoit la fiche)
+  const TRIAL_FAST_MS = 120000; // après un essai, relevé rapide (2 s) pendant 2 min : d'autres suivent souvent
+  const TRIAL_WAIT_MAX_MS = 6000; // attente du départ commun au plus (horloge mal estimée)
+  const CLOCK_MARGIN_MS = 300; // bouton d'essai : marge sur l'heure du serveur (latence de l'estimation)
   const LEGENDARY = 'légendaire';
   const GAME_EVENTS = ['live_start', 'live_end', 'match_recorded'];
 
@@ -78,6 +91,12 @@
   let serverOffset = 0; // horloge du serveur − horloge locale (ms, à la latence près)
   let isOrg = false;
   let admin = null; // GET /api/admin/crates
+  const trialsSeen = new Set(); // essais déjà joués ou écartés (la réponse et l'événement arrivent tous deux)
+  let trialKind = kinds.some((k) => k.key === 'voyage') ? 'voyage' : ((kinds[0] && kinds[0].key) || 'voyage');
+  let fastUntil = 0; // relevé rapide après un essai (ms, horloge locale)
+  let screensFreeAt = 0; // le serveur accepte un essai à partir de (ms, horloge locale) : fin d'essai, fin de révélation
+  let freeTimer = null;
+  let epoch = 0; // réinitialisations (une attente de départ commun ne survit pas à l'une d'elles)
   let logAll = false;
   const orgChoices = {}; // choix de l'organisateur par étape (lanterne rouge, monuments) avant envoi
 
@@ -118,7 +137,29 @@
     if (number <= lastNumber) return;
     lastNumber = number;
     const at = Date.parse((crate && crate.opened_at) || '');
-    if (!isNaN(at)) lastOpenedAt = at;
+    if (isNaN(at)) return;
+    lastOpenedAt = at;
+    // Pas d'essai avant la fin de sa révélation (le serveur refuse : 409)
+    freeAt(at - serverOffset + FRESH_MS + (crate.rarity === LEGENDARY ? T.legendary_hold_ms : T.hold_ms));
+  }
+
+  /* Le serveur refuse un essai avant `at` (ms, horloge locale) : le bouton d'essai attend jusque-là. */
+  function freeAt(at) {
+    if (!Number.isFinite(at)) return;
+    const until = at + CLOCK_MARGIN_MS;
+    if (until <= screensFreeAt) return;
+    screensFreeAt = until;
+    clearTimeout(freeTimer);
+    const wait = until - Date.now();
+    if (wait > 0) freeTimer = setTimeout(renderActions, wait + 30);
+  }
+  const serverClock = () => Date.now() + serverOffset;
+  const trialTiming = (c) => CS.trialTiming(c, serverClock(), T);
+  /* Un essai connu (réponse du POST ou événement) : le bouton attend sa fin, partout la même. */
+  function noteTrial(c) {
+    trialsSeen.add(c.id);
+    fastUntil = Date.now() + TRIAL_FAST_MS;
+    freeAt(trialTiming(c).end - serverOffset);
   }
 
   function enqueue(item) {
@@ -129,17 +170,26 @@
     runQueue();
   }
 
-  const holdFor = (crate) => (crate && crate.rarity === LEGENDARY ? T.legendary_hold_ms : T.hold_ms);
+  const holdFor = (item) => (item.crate && item.crate.rarity === LEGENDARY ? T.legendary_hold_ms : T.hold_ms)
+    + (item.trial ? TRIAL_EXTRA_MS : 0);
   /* Retard d'un spectateur sur une ouverture (ms), d'après l'horloge du serveur. */
   function lateness(crate) {
     const at = Date.parse((crate && crate.opened_at) || '');
     return isNaN(at) ? 0 : Date.now() + serverOffset - at;
   }
   /* Fin du maintien avant d'animer `item` : le maintien entier, ou raccourci (1,5 s de révélation) si
-     ce spectateur a pris du retard (onglet en arrière-plan, relevé lent). */
+     ce spectateur a pris du retard sur une vraie caisse (onglet en arrière-plan, relevé lent) ; un
+     essai n'écourte jamais la révélation en cours. */
   function holdEnd(item) {
-    if (!holdUntil) return 0;
-    return lateness(item.crate) > CATCHUP_MS ? Math.min(holdUntil, revealedAt + MIN_HOLD_MS) : holdUntil;
+    return CS.queueHoldEnd({
+      holdUntil, revealedAt, late: lateness(item.crate), trial: !!item.trial, catchupMs: CATCHUP_MS, minHoldMs: MIN_HOLD_MS,
+    });
+  }
+
+  /* L'attente du départ commun d'un essai : la caisse marquée ESSAI, sa sorte, « départ dans un instant ». */
+  function trialIdle(c) {
+    const cap = CS.trialCaption(c);
+    return { mode: 'trial', kind: c.kind, label: CS.TRIAL.label, kicker: cap.kicker, title: cap.title, sub: CS.TRIAL.soon, odds: c.odds };
   }
 
   async function runQueue() {
@@ -155,17 +205,46 @@
           continue;
         }
         const item = queue.shift();
+        // Essai dont le tapis est déjà arrêté partout (attente derrière une vraie caisse) : on le saute
+        if (item.trial && trialTiming(item.crate).stale) {
+          pending.delete(item.crate.id);
+          renderAll();
+          continue;
+        }
         playing = item;
         replaying = null;
         replayActive = false;
         renderAll();
-        const res = await stage.play(item.crate, { mode: 'live', team: item.crate.team, hand: item.hand });
+        let opts = { mode: 'live', team: item.crate.team, hand: item.hand };
+        if (item.trial) {
+          // Départ commun (horloge du serveur) : on attend, la caisse ESSAI à l'écran ; en retard, on
+          // entre dans l'animation au bon endroit
+          const start = trialTiming(item.crate).start - serverOffset;
+          const wait = Math.min(start - Date.now(), TRIAL_WAIT_MAX_MS);
+          if (wait > 0) {
+            const mine = epoch;
+            idleSig = null;
+            stage.showIdle(trialIdle(item.crate));
+            await sleep(wait);
+            if (mine !== epoch || playing !== item) { // réinitialisation pendant l'attente
+              pending.delete(item.crate.id);
+              if (playing === item) playing = null;
+              renderAll();
+              continue;
+            }
+          }
+          opts = { mode: 'trial', elapsed: Math.max(0, trialTiming(item.crate).late) };
+        }
+        const res = await stage.play(item.crate, opts);
         pending.delete(item.crate.id);
         if (playing === item) playing = null;
         if (res && !res.interrupted) {
           shownLive = item;
           revealedAt = Date.now();
-          holdUntil = revealedAt + holdFor(item.crate);
+          holdUntil = revealedAt + holdFor(item);
+          // Essai : la révélation reste jusqu'à sa fin commune (heure du serveur), même en mouvement réduit
+          const end = item.trial ? trialTiming(item.crate).end - serverOffset : NaN;
+          if (Number.isFinite(end)) holdUntil = Math.max(revealedAt + MIN_HOLD_MS, end);
           setTimeout(renderAll, holdUntil - revealedAt + 30); // fin du maintien : bouton, caisse suivante
         }
         renderAll();
@@ -179,6 +258,7 @@
   /* Réinitialisation (challenge remis à zéro) : la numérotation repart à 1 et les id sont réutilisés ;
      plus rien de l'ancienne course à l'écran. */
   function resetLive() {
+    epoch += 1;
     queue.length = 0;
     pending.clear();
     shownLive = null;
@@ -257,8 +337,10 @@
     if (!els.status) return;
     let chip = '';
     const r = state && state.round;
-    const left = sealedIn(r) + queue.length; // pour le spectateur, une caisse en file reste à ouvrir
-    if (playing) chip = '<span class="chip chip-green">Ouverture en direct</span>';
+    // Pour le spectateur, une caisse en file reste à ouvrir (un essai ne compte pas)
+    const left = sealedIn(r) + queue.filter((i) => !i.trial).length;
+    if (playing && playing.trial) chip = '<span class="chip chip-trial">🧪 Essai en cours</span>';
+    else if (playing) chip = '<span class="chip chip-green">Ouverture en direct</span>';
     else if (left > 0) chip = `<span class="chip chip-gold">${esc(String(left))} à ouvrir</span>`;
     else if (state && ((state.history || []).length || state.closed)) chip = '<span class="chip">Tout est ouvert</span>';
     setHtml(els.status, chip);
@@ -281,28 +363,31 @@
 
   /* Le bandeau « À suivre » : la prochaine caisse animée (déjà en file), sinon la prochaine scellée. */
   function nextLabel() {
+    if (queue.length && queue[0].trial) return 'À suivre : une caisse d’essai';
     const queued = queue.length ? queue[0].crate : null;
     if (queued && queued.team) return `À suivre : ${queued.team.name}`;
     const next = nextSealed();
     if (next && next.team) return `À suivre : ${next.team.name}`;
-    if (playing || !shownLive || sealedIn(state && state.round)) return '';
+    if (playing || !shownLive || shownLive.trial || sealedIn(state && state.round)) return '';
     const c = shownLive.crate;
     return `Toutes les caisses de ${c.city || `l’étape ${c.stage_number}`} sont ouvertes`;
   }
 
   let idleSig = null;
   function renderStage() {
-    // Réinitialisation : la révélation d'une caisse qui n'existe plus laisse place à l'attente
-    if (shownLive && !historyHas(shownLive.crate.id)) shownLive = null;
+    // Réinitialisation : la révélation d'une caisse qui n'existe plus laisse place à l'attente (un essai
+    // n'est jamais dans le journal : il reste le temps de son maintien)
+    if (shownLive && !shownLive.trial && !historyHas(shownLive.crate.id)) shownLive = null;
     if (replaying && !historyHas(replaying.id)) replaying = null;
     const next = nextSealed();
     const r = state && state.round;
     const now = Date.now();
     // La révélation reste le temps du maintien ; ensuite, la caisse suivante est présentée (ses
-    // chances et la règle qui joue). Sans caisse suivante, la dernière révélation reste.
+    // chances et la règle qui joue). Sans caisse suivante, la dernière révélation reste, sauf celle
+    // d'un essai : la scène revient alors à l'attente (pas d'essai fantôme à l'écran).
     const showing = playing || queue.length > 0 || replayActive
       || (replaying && (now < replayHoldUntil || !next))
-      || (shownLive && (now < holdUntil || !next));
+      || (shownLive && (now < holdUntil || (!next && !shownLive.trial)));
     if (showing) {
       idleSig = null;
       stage.setNext(nextLabel());
@@ -330,30 +415,51 @@
     stage.showIdle(info);
   }
 
+  /* La caisse d'essai : la sorte, puis le bouton (organisateur, hors tournée). */
+  function trialHtml() {
+    const options = kinds.map((k) => `<option value="${esc(k.key)}"${k.key === trialKind ? ' selected' : ''}>${esc(`${k.emoji} ${k.name}`)}</option>`).join('');
+    return `<div class="cx-trial" role="group" aria-labelledby="cx-trial-help">
+        <label class="sr-only" for="cx-trial-kind">Sorte de la caisse d’essai</label>
+        <select id="cx-trial-kind" class="cx-trial-kind" data-cx-trial-kind>${options}</select>
+        <button type="button" class="btn btn-ghost cx-trial-btn" data-cx-action="trial">🧪 Caisse d’essai</button>
+      </div>
+      <p class="help cx-trial-help" id="cx-trial-help">Caisse d’essai : jouée en direct sur tous les écrans, elle ne compte pas (rien n’est gardé).</p>`;
+  }
+
   let actionsKind = null;
   function renderActions() {
     const r = state && state.round;
     const next = r && r.next;
+    const closed = !!(state && state.closed);
     let kind = 'none';
     const canAdd = !!(admin && (admin.stages || []).some((s) => s.can_prepare && s.missing > 0));
-    if (isOrg && next && !(state && state.closed)) kind = 'open';
-    else if (isOrg && canAdd && !(state && state.closed)) kind = 'help';
+    // Une tournée en cours passe d'abord (le serveur refuse l'essai) ; sinon, l'essai est toujours là
+    if (isOrg && !closed) kind = next ? 'open' : canAdd ? 'help' : 'trial';
     if (kind !== actionsKind) {
       actionsKind = kind;
+      const help = kind === 'help' ? '<p class="help">Prépare les caisses dans l’<a href="#cx-org" data-cx-action="org">Espace organisateur ↓</a></p>' : '';
       const html = kind === 'open'
         ? '<button type="button" class="btn btn-primary btn-lg cx-open" data-cx-action="open"></button>'
-        : kind === 'help' ? '<p class="help">Prépare les caisses dans l’<a href="#cx-org" data-cx-action="org">Espace organisateur ↓</a></p>' : '';
-      stage.setActions(html, { open: openNext, org: (b, e) => { e.preventDefault(); openOrg(); } });
+        : kind === 'help' || kind === 'trial' ? help + trialHtml() : '';
+      stage.setActions(html, { open: openNext, trial: openTrial, org: (b, e) => { e.preventDefault(); openOrg(); } });
     }
     stage.setOrganizer(isOrg);
+    // Même rythme que les spectateurs : on attend la fin du maintien de la révélation
+    const busy = !!playing || queue.length > 0 || Date.now() < holdUntil;
     if (kind === 'open') {
       const btn = stage.actions.querySelector('[data-cx-action="open"]');
-      // Même rythme que les spectateurs : on attend la fin du maintien de la révélation
-      const busy = !!playing || queue.length > 0 || Date.now() < holdUntil;
       if (btn && !btn.classList.contains('is-loading')) {
         btn.disabled = busy;
         btn.textContent = busy ? 'Ça roule…' : `📦 Ouvrir la caisse suivante (${r.opened + 1}/${r.total})`;
       }
+    }
+    const trialBtn = stage.actions.querySelector('[data-cx-action="trial"]');
+    if (trialBtn && !trialBtn.classList.contains('is-loading')) {
+      // … et l'heure du serveur : fin de l'essai en cours, ou de la révélation d'une vraie caisse,
+      // sur tous les écrans (mouvement réduit, onglet caché, autre appareil compris)
+      const wait = busy || Date.now() < screensFreeAt;
+      trialBtn.disabled = wait;
+      trialBtn.textContent = wait ? 'Ça roule…' : '🧪 Caisse d’essai';
     }
   }
 
@@ -512,6 +618,8 @@
     renderOdds();
     renderLog();
     if (isOrg) renderOrg();
+    const trialHelp = els.orgBody && els.orgBody.querySelector('.cx-org-trial');
+    if (trialHelp) trialHelp.hidden = !!state.closed; // course finie : plus de caisse, même d'essai
     updateJump();
     // Pas de toast de partie par-dessus le tapis ou la révélation (ils s'affichent après le maintien)
     if (App.holdGameToasts) App.holdGameToasts('caisse', !!playing || queue.length > 0 || Date.now() < holdUntil || replayActive);
@@ -670,6 +778,34 @@
     }
   }
 
+  /* Caisse d'essai : le serveur tire et diffuse ; on la joue tout de suite (l'événement, arrivé avant ou
+     après, est écarté par son id). */
+  async function openTrial(btn) {
+    if (playing || queue.length || Date.now() < holdUntil || Date.now() < screensFreeAt) return;
+    const kind = trialKind;
+    App.setLoading(btn, true);
+    try {
+      const res = await adminCall('/api/admin/crates/trial', { method: 'POST', body: { kind } });
+      const c = res && res.crate;
+      if (c && c.trial && !trialsSeen.has(c.id)) {
+        noteTrial(c);
+        enqueue({ crate: c, trial: true });
+        stage.section.focus({ preventScroll: true });
+        if (!stageInView()) scrollToStage();
+      }
+    } catch (e) {
+      if (e.status === 409 || e.status === 400) App.toast(typo(e.message), { type: 'warning' });
+      else if (e.status !== 401) App.toastError(e);
+    } finally {
+      App.setLoading(btn, false);
+      renderActions();
+    }
+  }
+  stage.actions.addEventListener('change', (e) => {
+    const sel = e.target && e.target.closest && e.target.closest('[data-cx-trial-kind]');
+    if (sel && kindByKey[sel.value]) trialKind = sel.value;
+  });
+
   function openOrg() {
     if (!els.org) return;
     els.org.open = true;
@@ -677,6 +813,7 @@
   }
 
   const ORG_HELP = 'Ouvre les caisses une fois l’étape définitive et ton classement corrigé publié, au plus tard 2 h avant le départ suivant. Touche P pour projeter.';
+  const TRIAL_HELP = 'Pour tester avant la fin de l’étape 1 : « 🧪 Caisse d’essai », sous la scène (sorte au choix), joue le vrai déroulé sur tous les écrans ouverts sur cette page (ton PC, ton téléphone, ceux des joueurs), qui partent ensemble deux ou trois secondes après le clic. Le serveur tire la fiche avec les chances de base, mais rien n’est gardé : ni main, ni journal, ni compteur, ni Discord. Possible à tout moment de la course, sauf pendant une tournée et le temps de la révélation d’une caisse qui vient de s’ouvrir.';
   function orgSkeleton() {
     if (!els.orgBody || els.orgBody.__cxOrg) return;
     els.orgBody.__cxOrg = true;
@@ -688,7 +825,8 @@
         <div><button type="submit" class="btn btn-primary" id="cx-gate-submit">Se connecter</button></div>
       </form>
       <div id="cx-org-panel" class="stack" hidden><div class="cx-org-stages" id="cx-org-stages"></div></div>
-      <p class="help">${esc(ORG_HELP)}</p>`;
+      <p class="help">${esc(ORG_HELP)}</p>
+      <p class="help cx-org-trial">${esc(TRIAL_HELP)}</p>`;
     const gate = document.getElementById('cx-gate');
     gate.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -995,6 +1133,7 @@
   function updateJump() {
     if (!els.jump) return;
     els.jump.hidden = !(playing && !stageVisible);
+    if (playing) setHtml(els.jump, playing.trial ? '🧪 Une caisse d’essai s’ouvre : voir ↑' : '📦 Une caisse s’ouvre : voir ↑');
   }
   if (typeof window.IntersectionObserver === 'function') {
     new window.IntersectionObserver((entries) => {
@@ -1004,9 +1143,10 @@
   }
   if (els.jump) els.jump.addEventListener('click', () => { scrollToStage(); stage.section.focus({ preventScroll: true }); });
 
-  // Tournée en cours : on relève les nouveautés toutes les 2 s (5 s sinon, 20 s onglet caché)
+  // Tournée en cours, ou essais récents : on relève les nouveautés toutes les 2 s (5 s sinon, 20 s
+  // onglet caché)
   setInterval(() => {
-    if (state && state.round && !document.hidden) App.pollNow();
+    if (!document.hidden && ((state && state.round) || Date.now() < fastUntil)) App.pollNow();
   }, 2000);
 
   /* ------------------------------------------------------------------ */
@@ -1020,6 +1160,15 @@
         enqueue({ crate: c, hand: d.hand || handFor(c.team && c.team.team_id) });
       }
       refresh();
+    },
+    // Caisse d'essai : jouée comme une ouverture, sans rien relire (rien n'a changé côté serveur). Reçue
+    // trop tard (onglet en arrière-plan, reconnexion), elle est finie partout : on ne la joue pas.
+    crate_trial: (d) => {
+      const c = d && d.crate;
+      if (!c || !c.trial || !c.id || !Array.isArray(c.reel) || trialsSeen.has(c.id)) return;
+      noteTrial(c);
+      if (trialTiming(c).stale) return;
+      enqueue({ crate: c, trial: true });
     },
     crates_ready: refresh,
     crate_updated: refresh,
