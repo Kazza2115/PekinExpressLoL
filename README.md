@@ -37,9 +37,12 @@ explique tout aux joueurs, avec les vraies dates et les vrais réglages.
 - **Discord** : départ de chaque étape (ville, mission, monument), monument conquis, arrivée
   (podium de l'étape, classement général), puis le palmarès à la fin.
 - **Fiches malus** (catalogue `app/services/malus.py`, présenté sur l'accueil et `/regles`) :
-  10 fiches (8 pièges, 2 parades) gagnées à l'arrivée d'une étape et jouées sur un autre duo
-  avant l'étape suivante. Pour l'instant, l'organisateur les distribue, les annonce et les
-  contrôle à la main : le moteur (main, pioche, contrôle automatique) reste à écrire.
+  12 fiches (10 pièges, 2 parades : 8 communes, 3 rares et 1 légendaire) gagnées à l'arrivée
+  d'une étape et jouées sur un autre duo avant l'étape suivante. Elles font jouer autrement plutôt
+  que jouer moins (rôle interdit ou imposé, champion confisqué…) ; la légendaire, **Voyage
+  organisé** (2 exemplaires pour le bas du classement), choisit le champion d'un adversaire pour
+  une partie. Pour l'instant, l'organisateur les distribue, les annonce et les contrôle à la main :
+  le moteur (main, pioche, contrôle automatique) reste à écrire.
 
 **L'accueil en format Course** est la page de présentation de l'édition : la route, le déroulé
 d'une étape, les points, les monuments, les missions, les fiches malus, les coureurs (inscription)

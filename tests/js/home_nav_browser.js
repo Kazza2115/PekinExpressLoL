@@ -45,7 +45,7 @@ async function main() {
       const px = (v) => parseFloat(v) || 0;
       const pad = px(getComputedStyle(document.documentElement).scrollPaddingTop);
       const shown = (el) => !el.hidden && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
-      const els = [...document.querySelectorAll('#pe-home .pe-hero, #pe-home .pe-section, #roue .roue-layout, #malus .mc-grid')]
+      const els = [...document.querySelectorAll('#pe-home .pe-hero, #pe-home .pe-section, #roue .roue-layout, #malus .mc-grid, #malus .mc-card.is-legendaire')]
         .filter(shown);
       const maxY = document.documentElement.scrollHeight - innerHeight;
       const stops = els.map((el) => {

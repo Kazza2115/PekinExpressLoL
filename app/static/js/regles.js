@@ -19,10 +19,18 @@
 
   const ORDER = ['notice', 'hero', 'oneliner', 'steps', 'points', 'route', 'monuments', 'missions', 'malus', 'counts', 'cta'];
 
+  /* Réécrit la page seulement si son HTML change (chaque événement recharge les données), et rouvre
+     les blocs que le lecteur avait dépliés (mode d'emploi de la légendaire). */
+  let lastHtml = null;
   function render() {
     if (!root || !RaceUI || !Sections) return;
     const data = { race, state, catalogue, page: 'regles', edition };
-    root.innerHTML = ORDER.map((name) => Sections.render(name, data)).join('');
+    const html = ORDER.map((name) => Sections.render(name, data)).join('');
+    if (html === lastHtml) return;
+    const opened = new Set(Array.from(root.querySelectorAll('details[open]'), (d) => d.className));
+    root.innerHTML = html;
+    lastHtml = html;
+    root.querySelectorAll('details').forEach((d) => { if (opened.has(d.className)) d.open = true; });
   }
 
   async function load() {
@@ -31,6 +39,7 @@
     if (results[1].status === 'fulfilled') state = results[1].value;
     if (!race && !state) {
       const reason = results[0].reason || results[1].reason;
+      lastHtml = null;
       if (root) root.innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-title">Impossible de charger les règles</div>${esc((reason && reason.message) || '')}<br><button type="button" class="btn mt-sm" onclick="location.reload()">Réessayer</button></div>`;
       return;
     }

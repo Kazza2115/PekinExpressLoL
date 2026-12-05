@@ -462,8 +462,9 @@
       .sort((a, b) => a.top - b.top);
   }
 
-  /* Arrêts de Page suivante : les sections, plus la roue avec ses commandes et la grille des fiches. */
-  const INNER_STOPS = '#roue .roue-layout, #malus .mc-grid';
+  /* Arrêts de Page suivante : les sections, plus la roue avec ses commandes, la grille des fiches et
+     la légendaire (le haut de sa rangée : projetée, elle tient alors entière à l'écran). */
+  const INNER_STOPS = '#roue .roue-layout, #malus .mc-grid, #malus .mc-card.is-legendaire';
   function stops() {
     const sections = visibleSections();
     const list = sections.slice();

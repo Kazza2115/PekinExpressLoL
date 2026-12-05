@@ -216,3 +216,37 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
   par étape, contrôle des rangs, génération et édition des étapes) ; lien vers `/roue`.
 - **Palmarès** : en format `race`, podium par points, vainqueurs d'étape et monuments conquis.
 - Barre de navigation : « Règles » et « Roue » ajoutés.
+
+## 11. Fiches malus (catalogue `app/services/malus.py`)
+
+Un duo gagne des fiches à l'arrivée des étapes (dès l'étape 1, jouées à partir de l'étape 2) et
+les joue sur un **autre** duo avant le départ suivant. Le moteur (main, pioche, riposte, contrôle
+automatique) n'existe pas encore : l'organisateur distribue, annonce et contrôle à la main avec les
+données du site, et publie le classement d'étape corrigé. Le catalogue (textes, règles, `check_rule`
+pour le contrôle exact) est affiché sur l'accueil et `/regles` par `static/js/race-sections.js`.
+
+Principes : jouer autrement plutôt que jouer moins (une seule fiche retire une partie, aucune ne
+retire de temps de jeu, hors esquive choisie par le duo) ; jamais de sabotage (les 3 coéquipiers sont des inconnus : rôle ou champion
+imposé, on joue pour gagner) ; une seule sanction, la **partie blanche** ; une donnée absente profite
+au duo visé.
+
+| key | rareté | sorte | en bref |
+|---|---|---|---|
+| `visa_refuse` | commune | malus | un rôle interdit aux deux joueurs (rôle réellement joué, `position`) |
+| `valise_perdue` | commune | malus | un champion déjà joué en Solo/Duo confisqué à chaque joueur |
+| `globe_trotter` | commune | malus | un même champion dans 2 parties comptées au plus, par joueur |
+| `peage` | commune | malus | 1 balise de contrôle par tranche de 10 min de jeu, chacun |
+| `enveloppe_piegee` | commune | malus | la mission du soir à réussir dans 2 parties |
+| `carte_postale` | commune | malus | une carte postale sur Discord après chaque défaite (sur l'honneur) |
+| `sac_a_dos_leste` | commune | malus | 1 partie comptée de moins (quota − 1, ne pèse qu'au quota) |
+| `amulette` | commune | protection | annule un malus commun ou rare |
+| `place_reservee` | rare | malus | un rôle que l'un des deux doit jouer à chaque partie |
+| `auto_stop` | rare | malus | les LP de la 1re victoire (30 au plus) passent au lanceur |
+| `retour_a_l_envoyeur` | rare | protection | renvoie un malus commun ou rare au lanceur |
+| `voyage_organise` | **légendaire** | malus | le lanceur choisit le champion d'un joueur visé pour la 1re partie comptée commencée après le départ (3 champions dans l'ordre ; bans et champions des 8 joueurs hors du duo lus dans `Match.raw_json`) |
+
+La légendaire existe en 2 exemplaires pour toute la course, réservés au bas du classement général
+(étapes 2 et 3), se joue en plus du malus de l'étape, ne vise qu'un duo mieux classé et n'est arrêtée
+par aucune protection. Ses cas limites (`LEGENDARY_GUIDE`) sont affichés repliés sous les fiches. Le
+futur moteur devra stocker le joueur visé et la liste ordonnée définitive (rayures et remplaçants
+compris), annoncée 30 min avant le départ.

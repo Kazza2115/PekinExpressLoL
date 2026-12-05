@@ -96,10 +96,16 @@
   /* Fiches malus du catalogue : rien d'inventé ici, une entrée invalide est ignorée. */
   function malusOf(catalogue) {
     const m = catalogue && catalogue.malus;
-    const empty = { cards: [], rules: {}, labels: {}, intro: '', summary: [], blankGame: '' };
+    const empty = { cards: [], rules: {}, labels: {}, rarityOrder: [], kindOrder: [], intro: '', summary: [], blankGame: '', guide: null, legendary: null };
     if (!m || typeof m !== 'object') return empty;
     const labels = m.labels && typeof m.labels === 'object' ? m.labels : {};
-    const order = Object.keys(labels.rarity || {});
+    /* Ordre des raretés et des sortes : les listes du catalogue (le JSON intégré par `tojson` a ses
+       clés triées, « légendaire » y passe avant « rare »), sinon l'ordre des libellés */
+    const listOf = (name) => {
+      const listed = m.order && Array.isArray(m.order[name]) ? m.order[name].filter((r) => typeof r === 'string') : [];
+      return listed.length ? listed : Object.keys(labels[name] || {});
+    };
+    const order = listOf('rarity');
     const rank = (r) => { const i = order.indexOf(r); return i < 0 ? order.length : i; };
     const cards = (Array.isArray(m.cards) ? m.cards : [])
       .filter((c) => c && typeof c === 'object' && c.name)
@@ -109,7 +115,17 @@
     const rules = m.rules && typeof m.rules === 'object' ? m.rules : {};
     const text = (v) => (typeof v === 'string' ? v : '');
     const summary = (Array.isArray(m.summary) ? m.summary : []).filter((line) => typeof line === 'string' && line);
-    return { cards, rules, labels, intro: text(m.intro), summary, blankGame: text(m.blank_game) };
+    /* Mode d'emploi de la légendaire (questions et réponses), seulement si sa fiche est au catalogue */
+    const lg = m.legendary && typeof m.legendary === 'object' ? m.legendary : {};
+    const guideRules = (Array.isArray(lg.rules) ? lg.rules : [])
+      .filter((r) => r && typeof r === 'object' && text(r.text))
+      .map((r) => ({ title: text(r.title), text: r.text }));
+    const guideCard = cards.find((c) => c.key === lg.key) || null;
+    const guide = guideRules.length && guideCard ? { card: guideCard, title: text(lg.title) || guideCard.name, rules: guideRules } : null;
+    return {
+      cards, rules, labels, rarityOrder: order, kindOrder: listOf('kind'), intro: text(m.intro), summary,
+      blankGame: text(m.blank_game), guide, legendary: guideCard,
+    };
   }
 
   /* ------------------------------------------------------------------ */
@@ -215,7 +231,8 @@
     if (c.malus.cards.length) {
       const parades = c.malus.cards.filter((card) => card.kind === 'protection').length;
       const traps = c.malus.cards.length - parades;
-      tiles.push([plural(c.malus.cards.length, 'fiche'), parades && traps ? `malus : ${plural(traps, 'piège')}, ${plural(parades, 'parade')}` : 'malus à jouer sur les autres duos']);
+      const tight = (text) => text.replace(' ', NBSP);
+      tiles.push([plural(c.malus.cards.length, 'fiche'), parades && traps ? `malus : ${tight(plural(traps, 'piège'))}, ${tight(plural(parades, 'parade'))}` : 'malus à jouer sur les autres duos']);
     }
     return tiles;
   }
@@ -245,7 +262,7 @@
       ${c.kickers ? '<h2 class="sr-only">Le principe</h2>' : ''}
       <p class="rg-oneliner-text">Chaque ${h.evening ? 'soir' : 'jour'} est une étape. Le duo qui gagne le plus de LP pendant l’étape marque le plus de points. À l’arrivée à ${esc(last ? last.city : 'la dernière ville')}, le duo qui a le plus de points gagne Pékin Express.</p>
       <p class="muted">Seules les parties jouées en duo comptent. ${c.malus.cards.length
-        ? 'Tout le reste est calculé par le site : à part les fiches malus que vous jouez, vous n’avez rien à déclarer, il suffit de jouer ensemble.'
+        ? `Tout le reste est calculé par le site : à part les fiches malus que vous jouez${c.malus.legendary ? ' (et, visé par la légendaire, les champions que vous ne possédez pas)' : ''}, vous n’avez rien à déclarer, il suffit de jouer ensemble.`
         : 'Tout le reste est calculé et vérifié par le site : vous n’avez rien à déclarer, il suffit de jouer ensemble.'}</p>
     </section>`;
   }
@@ -260,7 +277,7 @@
         <p>${text}</p>
       </article>`;
     const malusCard = c.malus.cards.length
-      ? card('clock', 'red', `${esc(h.same && h.before ? h.before : '1 h avant')} · dès l’étape 2`, 'Les fiches malus sont dévoilées', 'Chaque malus joué est annoncé sur Discord avec son expéditeur. Le duo visé peut riposter jusqu’au départ.')
+      ? card('clock', 'red', `${esc(h.same && h.before ? h.before : '1 h avant')} · dès l’étape 2`, 'Les fiches malus sont dévoilées', `Chaque malus joué est annoncé sur Discord avec son expéditeur. Le duo visé peut riposter jusqu’au départ${c.malus.legendary ? ', sauf contre la légendaire' : ''}.`)
       : '';
     return `<section class="rg-section">
       ${head(c, h.same ? `${h.start} → ${h.end}` : 'Le déroulé', 'Une étape, comment ça se passe')}
@@ -409,7 +426,7 @@
 
   /* Fiches malus : tout le texte vient du catalogue (app/services/malus.py). */
   const lower = (s) => String(s || '').toLowerCase();
-  const slug = (s) => lower(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
+  const slug = (s) => lower(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 
   function countLabel(n, label) {
     const word = lower(label);
@@ -419,8 +436,9 @@
   function malusCard(card, labels) {
     const rarityLabel = card.rarity_label || (labels.rarity || {})[card.rarity] || card.rarity || '';
     const kindLabel = card.kind_label || (labels.kind || {})[card.kind] || '';
-    const checkLabel = card.check_label || (labels.check || {})[card.check] || '';
     const protection = card.kind === 'protection';
+    /* Une protection ne se contrôle qu'à l'heure (avant le départ) : pas de puce « Vérifiable » */
+    const checkLabel = protection ? '' : (card.check_label || (labels.check || {})[card.check] || '');
     const facts = [];
     if (card.effect) facts.push(['Effet', card.effect]);
     if (card.choice) facts.push(['Au choix du lanceur', card.choice]);
@@ -450,18 +468,21 @@
     }
     const labels = m.labels || {};
     const counts = [];
-    counts.push(`<span class="chip chip-gold chip-lg">${esc(plural(m.cards.length, 'fiche'))}</span>`);
+    counts.push(`<span class="chip chip-lg">${esc(plural(m.cards.length, 'fiche'))}</span>`);
     const byKind = {};
     const byRarity = {};
     m.cards.forEach((card) => {
       byKind[card.kind] = (byKind[card.kind] || 0) + 1;
       byRarity[card.rarity] = (byRarity[card.rarity] || 0) + 1;
     });
-    const kindParts = Object.keys(byKind).map((k) => countLabel(byKind[k], (labels.kind || {})[k] || k));
-    const rarityKeys = Object.keys(labels.rarity || {}).filter((k) => byRarity[k]).concat(Object.keys(byRarity).filter((k) => !(labels.rarity || {})[k]));
-    const rarityParts = rarityKeys.map((k) => countLabel(byRarity[k], (labels.rarity || {})[k] || k));
+    const inOrder = (order, counted) => order.filter((k) => counted[k]).concat(Object.keys(counted).filter((k) => order.indexOf(k) < 0));
+    const kindParts = inOrder(m.kindOrder, byKind).map((k) => countLabel(byKind[k], (labels.kind || {})[k] || k));
+    const rarityKeys = inOrder(m.rarityOrder, byRarity);
     if (kindParts.length > 1) counts.push(`<span class="chip chip-lg">${esc(kindParts.join(' · '))}</span>`);
-    if (rarityParts.length) counts.push(`<span class="chip chip-lg">${esc(rarityParts.join(' · '))}</span>`);
+    /* Une puce par rareté, dans l'ordre du catalogue, avec la couleur du bandeau de ses fiches */
+    rarityKeys.forEach((k) => {
+      counts.push(`<span class="chip chip-lg mc-chip is-${slug(k)}">${esc(countLabel(byRarity[k], (labels.rarity || {})[k] || k))}</span>`);
+    });
     const rules = [['earn', 'Comment on en gagne'], ['play', 'Comment on la joue'], ['limits', 'Les limites']]
       .filter(([key]) => Array.isArray(m.rules[key]) && m.rules[key].length)
       .map(([key, label]) => `<article class="rg-card mc-rule">
@@ -470,10 +491,18 @@
       </article>`).join('');
     const check = labels.check || {};
     const legend = [];
-    if (check.bot) legend.push(`<strong>${esc(check.bot)}</strong> : champion, rôle, balises, durée… le site enregistre les stats de chaque partie, l’organisateur n’a qu’à vérifier.`);
+    if (check.bot) legend.push(`<strong>${esc(check.bot)}</strong> : champion, rôle, bans, balises, durée… le site enregistre les stats de chaque partie, l’organisateur n’a qu’à vérifier.`);
     if (check.honneur) legend.push(`<strong>${esc(check.honneur)}</strong> : impossible à vérifier avec les stats de la partie, on vous fait confiance.`);
     const summary = m.summary.length
       ? `<div class="mc-summary"><strong>En bref</strong><ol>${m.summary.map((line) => `<li>${esc(line)}</li>`).join('')}</ol></div>`
+      : '';
+    /* Légendaire : ses cas limites, repliés sous les fiches (questions et réponses du catalogue) */
+    const g = m.guide;
+    const guide = g
+      ? `<details class="mc-guide is-${slug(g.card.rarity)}">
+        <summary class="mc-guide-summary">${g.card.emoji ? `<span class="mc-guide-emoji" aria-hidden="true">${esc(g.card.emoji)}</span>` : ''}<span class="mc-guide-title">${esc(g.title)}</span>${g.card.rarity_label ? `<span class="mc-guide-rarity">${esc(g.card.rarity_label)}</span>` : ''}</summary>
+        <ul class="mc-guide-list">${g.rules.map((r) => `<li>${r.title ? `<strong>${esc(r.title)}</strong> : ` : ''}${esc(r.text)}</li>`).join('')}</ul>
+      </details>`
       : '';
     return `<section class="rg-section pe-malus" aria-labelledby="rg-malus-title">
       ${headHtml}
@@ -484,6 +513,7 @@
       ${m.blankGame ? `<p class="rg-note mc-blank">${esc(m.blankGame)}</p>` : ''}
       <div class="mc-grid" role="list" tabindex="0" aria-label="Les ${esc(String(m.cards.length))} fiches">${m.cards.map((card) => malusCard(card, labels)).join('')}</div>
       ${legend.length ? `<p class="rg-note">${legend.join(' ')}</p>` : ''}
+      ${guide}
     </section>`;
   }
 

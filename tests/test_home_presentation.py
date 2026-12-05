@@ -196,7 +196,8 @@ def _render(payload: dict) -> dict:
     assert NODE is not None
     result = subprocess.run(
         [NODE, str(HARNESS), str(STATIC / "js" / "race-ui.js"), str(STATIC / "js" / "race-sections.js")],
-        input=json.dumps(payload), capture_output=True, text=True, timeout=60, check=False,
+        # Clés triées, comme le filtre `tojson` de Jinja qui intègre le catalogue aux pages
+        input=json.dumps(payload, sort_keys=True), capture_output=True, text=True, timeout=60, check=False,
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -224,7 +225,7 @@ def test_sections_render_every_malus_card(page: str):
     html = out["sections"]["malus"]
     assert 'id="rg-malus-title"' in html and "Les fiches malus" in html
     cards = catalogue["malus"]["cards"]
-    assert html.count('<article class="mc-card') == len(cards) == 10
+    assert html.count('<article class="mc-card') == len(cards) == len(malus.CARDS) == 12
     for card in cards:
         for field in ("name", "tagline", "effect", "duration", "penalty", "check_label"):
             assert _esc(card[field]) in html, (card["key"], field)
@@ -234,8 +235,10 @@ def test_sections_render_every_malus_card(page: str):
     for rules in catalogue["malus"]["rules"].values():
         for rule in rules:
             assert _esc(rule) in html
-    # Classées par rareté (ordre des raretés du catalogue), puis dans l'ordre du catalogue
-    rarity_order = list(catalogue["malus"]["labels"]["rarity"])
+    # Classées par rareté (ordre des raretés du catalogue, en liste : les clés du JSON intégré sont
+    # triées), puis dans l'ordre du catalogue
+    rarity_order = catalogue["malus"]["order"]["rarity"]
+    assert rarity_order == list(malus.RARITY_LABELS) and rarity_order[-1] == malus.RARITY_LEGENDARY
     expected = sorted(cards, key=lambda card: (rarity_order.index(card["rarity"]), cards.index(card)))
     shown = re.findall(r'<h3 class="mc-name" id="[^"]+">(.*?)</h3>', html)
     assert shown == [_esc(card["name"]) for card in expected]
@@ -243,8 +246,104 @@ def test_sections_render_every_malus_card(page: str):
     assert all(out["sections"][name] for name in ("oneliner", "steps", "points", "monuments", "missions", "cta"))
     assert out["sections"]["route"] == ""  # la carte attend GET /api/race
     assert '"/roue"' in out["sections"]["cta"] if page == "regles" else '"#coureurs"' in out["sections"]["cta"]
-    assert "10 fiches" in out["stats"] and "5 joueurs" in out["stats"]
+    # Chiffres clés : le décompte suit le catalogue (rien en dur)
+    parades = sum(1 for card in cards if card["kind"] == malus.KIND_PROTECTION)
+    assert f"{len(cards)} fiches" in out["stats"] and "5 joueurs" in out["stats"]
+    # Nombre et mot insécables : « 2 parades » n'est jamais coupé en fin de ligne
+    assert f"malus : {len(cards) - parades}\u00a0pièges, {parades}\u00a0parades" in out["stats"]
     assert "Nouveauté de l’édition 2 : les fiches malus" in out["lead"]
+    # Les protections ne se vérifient pas avec les stats (seule l'heure compte) : pas de puce
+    for card in cards:
+        body = _between(html, f'aria-labelledby="mc-{card["key"].replace("_", "-")}">', "</article>")
+        assert ("mc-foot" in body) is (card["kind"] != malus.KIND_PROTECTION), card["key"]
+    # La légendaire ne se riposte pas, et le joueur visé déclare ses champions non possédés
+    assert "riposter jusqu’au départ, sauf contre la légendaire." in out["sections"]["steps"]
+    assert "les champions que vous ne possédez pas" in out["sections"]["oneliner"]
+
+
+def _count(n: int, label: str) -> str:
+    """Même accord que countLabel (race-sections.js) : « 1 légendaire », « 8 communes », « 10 malus »."""
+    word = label.lower()
+    return f"{n} {word}s" if n >= 2 and not word.endswith(("s", "x")) else f"{n} {word}"
+
+
+@pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
+def test_sections_legendary_card_chips_and_guide():
+    catalogue = race_catalogue()
+    data = catalogue["malus"]
+    out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                   "kickers": True, "maxPlayers": 12})
+    html = out["sections"]["malus"]
+    # Classe de rareté sûre malgré l'accent : « légendaire » → is-legendaire, et rien d'autre qu'ASCII
+    classes = re.findall(r'<article class="mc-card ([^"]+)"', html)
+    assert len(classes) == len(data["cards"]) and all(re.fullmatch(r"[a-z0-9 -]+", c) for c in classes)
+    assert sum("is-legendaire" in c for c in classes) == 1
+    assert classes[-1] == "is-legendaire is-malus"  # la légendaire ferme la grille
+    legendary = next(card for card in data["cards"] if card["rarity"] == malus.RARITY_LEGENDARY)
+    assert '<article class="mc-card is-legendaire is-malus" role="listitem" aria-labelledby="mc-voyage-organise">' in html
+    assert f'<span class="mc-rarity">{_esc(legendary["rarity_label"])}</span>' in html
+    # Une puce par rareté, dans l'ordre du catalogue, et une puce par sorte (pièges, parades)
+    chips = re.findall(r'<span class="chip chip-lg mc-chip is-([a-z0-9-]+)">([^<]+)</span>', html)
+    labels = data["labels"]["rarity"]
+    expected = [(key, _count(sum(1 for c in data["cards"] if c["rarity"] == key), labels[key]))
+                for key in data["order"]["rarity"]]
+    assert [(slug, text) for slug, text in chips] == [
+        (key.replace("é", "e"), text) for key, text in expected
+    ] == [("commune", "8 communes"), ("rare", "3 rares"), ("legendaire", "1 légendaire")]
+    # Le total en neutre : la légendaire reste la seule puce dorée
+    assert '<span class="chip chip-lg">12 fiches</span>' in html and "chip-gold" not in _between(html, '<div class="mc-count">', "</div>")
+    assert '<span class="chip chip-lg">10 malus · 2 protections</span>' in html
+    # Mode d'emploi de la légendaire : replié sous la grille, chaque question et sa réponse
+    guide = _between(html, '<details class="mc-guide is-legendaire">', "</details>")
+    assert html.index('<div class="mc-grid"') < html.index('<details class="mc-guide')
+    assert "<details" in html and " open" not in guide.split(">")[0]
+    assert _esc(data["legendary"]["title"]) in guide and _esc(legendary["emoji"]) in guide
+    assert guide.count("<li>") == len(data["legendary"]["rules"]) == len(malus.LEGENDARY_GUIDE)
+    for rule in data["legendary"]["rules"]:
+        assert f'<li><strong>{_esc(rule["title"])}</strong> : {_esc(rule["text"])}</li>' in guide
+
+
+@pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
+def test_sections_without_the_legendary_card_hide_its_chip_and_guide():
+    catalogue = race_catalogue()
+    data = catalogue["malus"]
+    data["cards"] = [card for card in data["cards"] if card["rarity"] != malus.RARITY_LEGENDARY]
+    out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                   "kickers": True, "maxPlayers": 12})
+    html = out["sections"]["malus"]
+    assert "mc-guide" not in html and "is-legendaire" not in html and "légendaire</span>" not in html
+    assert html.count('<article class="mc-card') == len(data["cards"]) == 11
+    assert "11 fiches" in out["stats"] and "malus : 9\u00a0pièges, 2\u00a0parades" in out["stats"]
+    # Sans légendaire au catalogue, la riposte n'a pas d'exception
+    assert "riposter jusqu’au départ." in out["sections"]["steps"] and "légendaire" not in out["sections"]["steps"]
+    assert "ne possédez pas" not in out["sections"]["oneliner"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
+def test_sections_kind_chip_follows_the_catalogue_order():
+    """L'ordre des sortes vient de catalogue()["order"]["kind"], pas de la première fiche affichée."""
+    catalogue = race_catalogue()
+    cards = catalogue["malus"]["cards"]
+    # Une protection en tête des communes : la puce garde « malus » d'abord
+    cards.sort(key=lambda card: card["kind"] != malus.KIND_PROTECTION)
+    out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                   "kickers": True, "maxPlayers": 12})
+    html = out["sections"]["malus"]
+    assert re.findall(r'<h3 class="mc-name" id="[^"]+">(.*?)</h3>', html)[0] == _esc(malus.get_card("amulette").name)
+    assert '<span class="chip chip-lg">10 malus · 2 protections</span>' in html
+
+
+def test_presentation_css_follows_the_catalogue():
+    """La grille des fiches tombe juste (pas de case vide) et la légendaire se distingue, sans
+    animation pour qui la refuse."""
+    css = (STATIC / "css" / "presentation.css").read_text(encoding="utf-8")
+    columns = [int(n) for n in re.findall(r"\.mc-grid \{ grid-template-columns: repeat\((\d+),", css)]
+    assert columns and all(len(malus.CARDS) % n == 0 for n in columns), columns
+    assert ".mc-card.is-legendaire {" in css and ".mc-card.is-legendaire::after" in css
+    reduced = css[css.index("@media (prefers-reduced-motion: reduce)"):]
+    assert ".mc-card.is-legendaire::after { animation: none" in reduced
+    # Le mode présentation garde le cadre or de la légendaire
+    assert ".is-present .mc-card:not(.is-legendaire) { border-color" in css
 
 
 @pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
@@ -253,6 +352,8 @@ def test_sections_escape_the_catalogue_text():
     data = catalogue["malus"]
     data["intro"] = HOSTILE
     data["rules"] = {key: [HOSTILE] for key in data["rules"]}
+    data["legendary"]["title"] = HOSTILE
+    data["legendary"]["rules"] = [{"title": HOSTILE, "text": HOSTILE}]
     for card in data["cards"]:
         for field in ("emoji", "name", "tagline", "effect", "duration", "penalty", "choice", "check_label",
                       "kind_label", "rarity_label"):
@@ -272,6 +373,10 @@ def test_sections_escape_the_catalogue_text():
         assert "<img" not in html and "onerror=\"" not in html, name
     assert "&lt;img" in out["sections"]["malus"]
     assert "<img" not in out["stats"]
+    # Rareté hostile : la classe CSS reste un mot sûr ; le mode d'emploi est échappé lui aussi
+    assert re.findall(r'<article class="mc-card ([^"]+)"', out["sections"]["malus"])[0] == "is-img-src-x-onerror-alert-1 is-img-src-x-onerror-alert-1"
+    guide_cards = [card for card in data["cards"] if card["key"] == data["legendary"]["key"]]
+    assert guide_cards and "mc-guide" in out["sections"]["malus"]
 
 
 @pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
