@@ -1,7 +1,9 @@
 {#- La roue des duos (roue animée, duos formés, ordre, révélation, panneau organisateur) : partagée
     par la page /roue et l'accueil (présentation de la course). Piloté par /static/js/roue.js (ids roue-*).
-    `roue_embed` (accueil) : connexion de l'organisateur et tableau des bans repliés dans des <details>
-    fermés (rien de secret au projecteur) ; sur /roue, rien ne change.
+    Bans et préférences : dans le volet secret #roue-secret, fermé au chargement ; roue.js ne les
+    demande et ne les affiche que volet ouvert, et les retire de la page dès qu'il se referme.
+    `roue_embed` (accueil) : la connexion de l'organisateur est en plus repliée dans « Espace
+    organisateur » (rien de secret au projecteur).
     Les commandes de l'organisateur sont AU-DESSUS de la roue : le bouton « Tourner », le joueur
     et la roue tiennent ensemble dans l'écran (projecteur). -#}
 <div class="roue-layout">
@@ -31,8 +33,10 @@
     <div class="notice roue-org-notice" id="roue-org-notice" hidden></div>
     <div class="roue-legend help" id="roue-legend">
       Chaque part de la roue est un partenaire possible : seuls ceux qui laissent tout le monde
-      avec un duo valable y figurent. Une préférence agrandit un peu la part (× 1,3, × 1,6 si
-      elle est réciproque). Qui voulait qui ? Réponse une fois les duos validés.
+      avec un duo valable y figurent. Les parts affichées sont égales : les préférences (×&nbsp;1,3,
+      ×&nbsp;1,6 si réciproques) et les bans (×&nbsp;0,25, ×&nbsp;0,1 si réciproques) pèsent en secret sur le
+      tirage. Un ban ne rend jamais un duo impossible : à 12 joueurs, il a environ 2,5 fois moins
+      de chances de sortir. Qui voulait qui ? Réponse une fois les duos validés.
     </div>
   </section>
 
@@ -79,23 +83,23 @@
   </form>
 
   <div id="roue-org-panel" class="stack" hidden>
-{% if roue_embed %}
-    <details class="pe-secret" id="pe-secret">
-      <summary class="pe-fold-summary">Bans et préférences (secret : ne pas ouvrir au projecteur)</summary>
-{% endif %}
-    <div>
-      <div class="section-head">
-        <span class="section-label">Bans et préférences</span>
-        <span class="muted" id="roue-draft-rules"></span>
+    <details class="roue-secret{% if roue_embed %} pe-secret{% endif %}" id="roue-secret">
+      <summary class="roue-secret-summary{% if roue_embed %} pe-fold-summary{% endif %}">Bans et préférences (secret : ne pas ouvrir au projecteur)</summary>
+      <div class="roue-secret-body">
+        <div class="section-head">
+          <span class="section-label">Bans et préférences</span>
+          <span class="muted" id="roue-draft-rules"></span>
+        </div>
+        <p class="help">Pour chaque joueur : <strong>1 ban</strong> (beaucoup moins de chances de faire
+          équipe, dans un sens comme dans l'autre, sans que ce soit impossible : ×&nbsp;0,25, ×&nbsp;0,1 si
+          réciproque) et <strong>1 préférence</strong> (un petit coup de pouce : ×&nbsp;1,3, ×&nbsp;1,6 si
+          réciproque). Les deux pèsent en secret sur le tirage : la roue affiche des parts égales.
+          Les bans ne sont jamais révélés ; les préférences le sont à la fin. Enregistré à chaque
+          changement. Ce tableau n'est chargé que volet ouvert.</p>
+        <div class="roue-braved" id="roue-braved" hidden></div>
+        <div class="roue-draft" id="roue-draft" role="table" aria-label="Bans et préférences"></div>
       </div>
-      <p class="help">Pour chaque joueur : <strong>1 ban</strong> (jamais ensemble, dans un sens comme dans l'autre)
-        et <strong>1 préférence</strong> (un petit bonus sur la roue). Les bans ne sont jamais révélés ;
-        les préférences le sont à la fin. Enregistré à chaque changement.</p>
-      <div class="roue-draft" id="roue-draft" role="table" aria-label="Bans et préférences"></div>
-    </div>
-{% if roue_embed %}
     </details>
-{% endif %}
   </div>
 </section>
 {% if roue_embed %}</details>

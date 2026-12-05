@@ -88,7 +88,8 @@ def perform_draw(session: Session, *, rng: random.Random | None = None) -> DrawR
     Pré‑conditions (ValueError, message FR sinon) : un challenge en `registration` ou
     `drawn`, tous les joueurs actifs liés à un compte Riot, nombre pair ≥ 2, pas de roue en
     cours. En format `race` (ou dès que des bans / préférences sont saisis), le tirage suit les
-    règles de la roue (`services.wheel`) : bans, écart de rang, poids des préférences.
+    règles de la roue (`services.wheel`) : écart de rang (seule contrainte), poids secrets des
+    préférences et des bans (un ban rend un duo plus rare, jamais impossible).
     """
     from app.services import wheel  # import tardif : `wheel` s'appuie sur ce module
 

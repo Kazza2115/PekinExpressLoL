@@ -278,14 +278,16 @@ def game_end_of(row: Match | MatchParticipant) -> datetime:
 class DraftChoice(SQLModel, table=True):
     """Choix d'un joueur pour la roue des duos, saisis par l'organisateur : 1 ban, 1 préférence.
 
-    Pas de clé étrangère : un choix qui vise un joueur supprimé ou inactif est simplement ignoré
-    (`services.wheel`). Les bans ne sont jamais montrés hors de l'organisateur.
+    Ni l'un ni l'autre n'interdit un duo : ce sont des poids secrets du tirage (`services.wheel`),
+    la roue publique montrant des parts égales. Pas de clé étrangère : un choix qui vise un joueur
+    supprimé ou inactif est simplement ignoré. Les bans ne sont jamais montrés hors de
+    l'organisateur ; les préférences seulement à la révélation, une fois les duos validés.
     """
 
     id: int | None = Field(default=None, primary_key=True)
     player_id: int = Field(unique=True, index=True)
-    ban_player_id: int | None = None  # duo interdit (dans un sens ou dans l'autre)
-    pref_player_id: int | None = None  # petit bonus de poids sur la roue
+    ban_player_id: int | None = None  # poids × 0,25 (× 0,1 si réciproque) : rare, jamais impossible
+    pref_player_id: int | None = None  # petit bonus de poids secret (× 1,3, × 1,6 si réciproque)
     updated_at: datetime = Field(default_factory=utcnow)
 
 
@@ -303,7 +305,9 @@ class WheelState(SQLModel, table=True):
     tiers: str = "{}"  # JSON : {player_id: tier|null} (dernier relevé Solo/Duo au lancement)
     rank_check: bool = True
     max_tier_gap: int = 1
-    spins: str = "[]"  # JSON : [{index, chooser_id, options: [[player_id, share]], partner_id, at}]
+    # JSON : [{index, chooser_id, options: [player_id…], partner_id, at}] ; parts affichées égales,
+    # les vrais poids (bans, préférences) ne sont jamais stockés ici
+    spins: str = "[]"
     teams: str | None = None  # JSON des duos créés à la validation (`DrawResult.teams`)
     reveal: str | None = None  # JSON de la révélation des préférences (après validation)
     started_at: datetime | None = None

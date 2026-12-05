@@ -15,6 +15,7 @@ from app.services import notifications
 
 ADMIN_ROUTES = [
     ("get", "/api/admin/draft", None),
+    ("get", "/api/admin/wheel/status", None),
     ("put", "/api/admin/draft/1", {"ban_player_id": None, "pref_player_id": None}),
     ("post", "/api/admin/wheel/start", {}),
     ("post", "/api/admin/wheel/spin", {}),
@@ -70,7 +71,7 @@ def test_public_wheel_is_open_to_everyone(client: TestClient, engine) -> None:
     data = client.get("/api/wheel").json()
     assert data["status"] == "idle"
     assert [p["player_id"] for p in data["players"]] == ids
-    assert data["weights"] == {"base": 1.0, "one_way": 1.3, "mutual": 1.6}
+    assert data["weights"] == {"base": 1.0, "one_way": 1.3, "mutual": 1.6, "ban_one_way": 0.25, "ban_mutual": 0.1}
 
 
 def test_roue_page(client: TestClient) -> None:
@@ -107,11 +108,17 @@ def test_draft_put_and_validation(client: TestClient, engine, admin_headers) -> 
     assert row["ban_player_id"] is None and row["pref_player_id"] is None
 
 
+def public_json(data: dict) -> str:
+    """JSON public sans `weights` (les facteurs de la règle, publics : « ban_one_way »…)."""
+    return json.dumps({key: value for key, value in data.items() if key != "weights"})
+
+
 def test_full_wheel_flow(client: TestClient, engine, admin_headers, discord_calls) -> None:
-    a, b, c, d = seed(engine, 4)
+    # Écart de rang : A ne peut aller qu'avec C, B qu'avec D (les bans, eux, n'interdisent rien)
+    a, b, c, d = seed(engine, 4, tiers={1: "IRON", 2: "DIAMOND", 3: "BRONZE", 4: "MASTER"})
     put_choice(client, admin_headers, a, ban=b, pref=c)
     put_choice(client, admin_headers, c, ban=b, pref=a)
-    put_choice(client, admin_headers, d, ban=c)
+    put_choice(client, admin_headers, d, ban=b)
 
     start = client.post("/api/admin/wheel/start", headers=admin_headers)
     assert start.status_code == 200
@@ -130,11 +137,10 @@ def test_full_wheel_flow(client: TestClient, engine, admin_headers, discord_call
         spin = client.post("/api/admin/wheel/spin", json={"index": index}, headers=admin_headers)
         assert spin.status_code == 200
         spins.append(spin.json())
-        public = json.dumps(client.get("/api/wheel").json())
+        public = public_json(client.get("/api/wheel").json())
         assert "ban" not in public and "pref" not in public
     assert client.post("/api/admin/wheel/spin", json={}, headers=admin_headers).status_code == 409
     assert len(spins) == 2
-    # Bans : A pas avec B, C pas avec B ni D → seule répartition possible {A, C} et {B, D}
     pairs = {frozenset(s["pairs"][-1]["player_ids"]) for s in spins}
     assert pairs == {frozenset((a, c)), frozenset((b, d))}
 
@@ -149,7 +155,11 @@ def test_full_wheel_flow(client: TestClient, engine, admin_headers, discord_call
     assert len(state["teams"]) == 2
     public = client.get("/api/wheel").json()
     assert public["reveal"] == data["reveal"]
-    assert "ban" not in json.dumps(public)
+    assert "ban" not in public_json(public)
+    # D avait banni B, qui sont ensemble : l'organisateur seul le voit
+    draft = client.get("/api/admin/draft", headers=admin_headers).json()
+    assert [x["text"] for x in draft["bans_braved"]] == ["🎲 Ban bravé : P2 et P4 sont ensemble (P4 avait banni P2)"]
+    assert "bravé" not in json.dumps(public, ensure_ascii=False) and "bravé" not in json.dumps(data, ensure_ascii=False)
 
     # Discord : l'annonce habituelle des duos (avec mention) puis la révélation (sans 2e mention)
     assert len(discord_calls) == 2
@@ -158,6 +168,7 @@ def test_full_wheel_flow(client: TestClient, engine, admin_headers, discord_call
     assert draw_msg["embeds"][0]["title"] == "🎡 Les duos sont tirés !"
     assert reveal_msg["mention"] is False
     assert "💞" in reveal_msg["embeds"][0]["description"]
+    assert all("bravé" not in json.dumps(call, ensure_ascii=False) for call in discord_calls)
 
 
 def test_stale_spin_index_is_refused(client: TestClient, engine, admin_headers) -> None:
@@ -198,14 +209,36 @@ def test_start_needs_an_even_count(client: TestClient, engine, admin_headers) ->
     assert "nombre pair" in response.json()["detail"]
 
 
-def test_instant_draw_applies_bans(client: TestClient, engine, admin_headers) -> None:
-    a, b, c, d = seed(engine, 4)
+def test_instant_draw_follows_rank_gaps_not_bans(client: TestClient, engine, admin_headers) -> None:
+    # A et B se sont bannis, mais l'écart de rang ne leur laisse personne d'autre : duo formé
+    a, b, c, d = seed(engine, 4, tiers={1: "IRON", 2: "BRONZE", 3: "MASTER", 4: "MASTER"})
     put_choice(client, admin_headers, a, ban=b)
-    put_choice(client, admin_headers, c, ban=d)
-    for _ in range(10):
-        teams = client.post("/api/admin/draw", headers=admin_headers).json()["teams"]
-        pairs = {frozenset(t["player_ids"]) for t in teams}
-        assert frozenset((a, b)) not in pairs and frozenset((c, d)) not in pairs
+    put_choice(client, admin_headers, b, ban=a)
+    for _ in range(5):
+        response = client.post("/api/admin/draw", headers=admin_headers)
+        assert response.status_code == 200
+        assert {frozenset(t["player_ids"]) for t in response.json()["teams"]} == {frozenset((a, b)), frozenset((c, d))}
+    braved = client.get("/api/admin/draft", headers=admin_headers).json()["bans_braved"]
+    assert [x["text"] for x in braved] == ["🎲 Ban bravé : P1 et P2 sont ensemble (chacun avait banni l'autre)"]
+
+
+def test_launch_status_and_public_wheel_hold_no_choice(client: TestClient, engine, admin_headers) -> None:
+    """Volet secret fermé : `/api/admin/wheel/status` ; spectateurs : `/api/wheel`. Aucun des deux ne
+    change quand on saisit des bans et des préférences."""
+    ids = seed(engine, 6)
+    status_before = client.get("/api/admin/wheel/status", headers=admin_headers).json()
+    public_before = client.get("/api/wheel").json()
+    assert status_before["start_problem"] is None and "players" not in status_before
+    for index, pid in enumerate(ids):
+        assert put_choice(client, admin_headers, pid, ban=ids[(index + 1) % 6], pref=ids[(index + 2) % 6]).status_code == 200
+    assert client.get("/api/admin/wheel/status", headers=admin_headers).json() == status_before
+    assert client.get("/api/wheel").json() == public_before
+    started = client.post("/api/admin/wheel/start", headers=admin_headers).json()
+    options = started["next"]["options"]
+    assert len(options) == 5 and {o["share"] for o in options} == {0.2}  # parts égales, bannis compris
+    status = client.get("/api/admin/wheel/status", headers=admin_headers).json()
+    assert status["locked"] is True and status["start_problem"] == "La roue est déjà lancée."
+    assert "ban_player_id" not in json.dumps(status) and "pref_player_id" not in json.dumps(status)
 
 
 def test_unknown_api_path_still_404(client: TestClient) -> None:

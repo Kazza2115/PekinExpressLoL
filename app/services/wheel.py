@@ -1,18 +1,26 @@
 """La roue des duos (« le jour des choix ») : bans, préférences et tirage pondéré sans blocage.
 
 - Choix (`DraftChoice`) : pour chaque joueur actif, l'organisateur saisit 1 ban et 1 préférence.
-  Un ban (dans un sens ou dans l'autre) interdit le duo ; si `Challenge.duo_rank_check` (défaut
-  vrai), deux joueurs à plus de `Settings.duo_max_tier_gap` tiers Solo/Duo d'écart aussi (Master,
-  Grand Maître et Challenger = un seul tier au-dessus de Diamant ; sans rang = compatible).
-- Poids d'un duo : 1 ; préférence d'un seul côté × 1,3 ; réciproque × 1,6.
+  Ni l'un ni l'autre n'interdit un duo : ce sont des poids, appliqués en secret au tirage.
+- Seule contrainte : si `Challenge.duo_rank_check` (défaut vrai), deux joueurs à plus de
+  `Settings.duo_max_tier_gap` tiers Solo/Duo d'écart ne peuvent pas être ensemble (Master, Grand
+  Maître et Challenger = un seul tier au-dessus de Diamant ; sans rang = compatible).
+- Poids d'un duo : 1 ; préférence d'un seul côté × 1,3, réciproque × 1,6 ; ban d'un seul côté
+  × 0,25, réciproque × 0,1 (les deux se multiplient : A bannit B qui préfère A → 1,3 × 0,25).
+- Secret : la roue publique montre chaque partenaire possible avec une part ÉGALE (`share`) ; les
+  vrais poids ne servent qu'au tirage côté serveur (`weighted_pick`) et ne sont jamais envoyés ni
+  enregistrés là où une vue publique les lit. Aucune donnée publique (vue, événements) ne dépend
+  des choix avant la révélation.
 - Jamais de blocage : la roue ne propose que les partenaires qui laissent un couplage parfait
   des joueurs restants (recherche exacte, mémo sur bitmask), et l'existence d'une répartition
-  complète est vérifiée avant le lancement (sinon : quels joueurs restent sans partenaire).
+  complète est vérifiée avant le lancement (sinon : quels joueurs restent sans partenaire, à
+  cause de l'écart de rang).
 - Déroulé (`WheelState`, une seule ligne) : `start` fige joueurs, choix, tiers et ordre de
   passage ; `spin` fait tourner le prochain joueur non apparié (tirage côté serveur) ; `finish`
   crée les duos comme `perform_draw` ; `cancel` revient au départ. Événements `wheel_started`,
   `wheel_spin`, `wheel_done` (avec la révélation) et `wheel_cancelled`.
 - Révélation (après `finish`, site et Discord) : préférences seulement, les bans restent secrets.
+  L'organisateur voit seul, dans `draft_view`, les duos formés malgré un ban (« ban bravé »).
 """
 
 from __future__ import annotations
@@ -36,6 +44,7 @@ from app.db.models import (
     Player,
     Queue,
     RankSnapshot,
+    Team,
     WheelState,
     utcnow,
 )
@@ -56,6 +65,16 @@ STATUS_DONE = "done"
 WEIGHT_BASE = 1.0
 WEIGHT_ONE_WAY = 1.3  # préférence d'un seul côté
 WEIGHT_MUTUAL = 1.6  # préférence réciproque (« petit bonus »)
+WEIGHT_BAN_ONE_WAY = 0.25  # l'un a banni l'autre : beaucoup moins de chances, jamais impossible
+WEIGHT_BAN_MUTUAL = 0.1  # ils se sont bannis l'un l'autre
+# Règles publiques (les facteurs, jamais qui a choisi qui)
+PUBLIC_WEIGHTS: dict[str, float] = {
+    "base": WEIGHT_BASE,
+    "one_way": WEIGHT_ONE_WAY,
+    "mutual": WEIGHT_MUTUAL,
+    "ban_one_way": WEIGHT_BAN_ONE_WAY,
+    "ban_mutual": WEIGHT_BAN_MUTUAL,
+}
 
 # Niveau de chaque tier pour l'écart de rang : Master, Grand Maître et Challenger comptent pour un
 TIER_LEVELS: dict[str, int] = {
@@ -133,27 +152,40 @@ class DraftRules:
     rank_check: bool = True
     max_tier_gap: int = 1
 
+    def bans(self, a: int, b: int) -> bool:
+        """Vrai si `a` a banni `b`."""
+        choice = self.choices.get(a)
+        return choice is not None and choice.ban == b
+
     def banned(self, a: int, b: int) -> bool:
-        choice_a, choice_b = self.choices.get(a), self.choices.get(b)
-        return (choice_a is not None and choice_a.ban == b) or (choice_b is not None and choice_b.ban == a)
+        """Un ban entre `a` et `b`, dans un sens ou dans l'autre (un poids, pas une interdiction)."""
+        return self.bans(a, b) or self.bans(b, a)
 
     def rank_blocked(self, a: int, b: int) -> bool:
         return self.rank_check and not ranks_compatible(self.tiers.get(a), self.tiers.get(b), self.max_tier_gap)
 
     def allowed(self, a: int, b: int) -> bool:
-        return a != b and not self.banned(a, b) and not self.rank_blocked(a, b)
+        """Seul l'écart de rang interdit un duo ; un ban baisse seulement ses chances (`weight`)."""
+        return a != b and not self.rank_blocked(a, b)
 
     def prefers(self, a: int, b: int) -> bool:
         choice = self.choices.get(a)
         return choice is not None and choice.pref == b
 
     def weight(self, a: int, b: int) -> float:
+        """Vrai poids du duo (secret) : préférence × 1,3 / × 1,6, ban × 0,25 / × 0,1, multipliés."""
         a_wants, b_wants = self.prefers(a, b), self.prefers(b, a)
+        factor = 1.0
         if a_wants and b_wants:
-            return WEIGHT_BASE * WEIGHT_MUTUAL
-        if a_wants or b_wants:
-            return WEIGHT_BASE * WEIGHT_ONE_WAY
-        return WEIGHT_BASE
+            factor = WEIGHT_MUTUAL
+        elif a_wants or b_wants:
+            factor = WEIGHT_ONE_WAY
+        a_bans, b_bans = self.bans(a, b), self.bans(b, a)
+        if a_bans and b_bans:
+            factor *= WEIGHT_BAN_MUTUAL
+        elif a_bans or b_bans:
+            factor *= WEIGHT_BAN_ONE_WAY
+        return WEIGHT_BASE * factor
 
     def graph(self) -> PairingGraph:
         return PairingGraph(self.player_ids, self.allowed)
@@ -263,24 +295,29 @@ def feasibility_problem(
         return None, []
     label = lambda pids: french_join([names.get(pid, f"Joueur {pid}") for pid in pids])  # noqa: E731
     lonely = [pid for pid in ids if not any(rules.allowed(pid, other) for other in ids)]
-    hint = " Retire un ban (ou assouplis le contrôle des rangs) puis réessaie."
+    # Les bans ne bloquent jamais : seul l'écart de rang peut rendre le tirage impossible
+    hint = " Assouplis le contrôle des rangs (Admin → Course) puis réessaie."
     if lonely:
         verb = "n'a" if len(lonely) == 1 else "n'ont"
         return (
             f"Impossible de former tous les duos : {label(lonely)} {verb} aucun partenaire possible"
-            f" (bans ou écart de rang).{hint}",
+            f" (écart de rang).{hint}",
             lonely,
         )
     blocked = graph.unmatched(ids)
     return (
-        f"Impossible de former tous les duos : avec ces bans et l'écart de rang, {label(blocked)}"
+        f"Impossible de former tous les duos : avec l'écart de rang, {label(blocked)}"
         f" resteraient sans partenaire possible.{hint}",
         blocked,
     )
 
 
 def spin_options(rules: DraftRules, graph: PairingGraph, chooser: int, remaining: Sequence[int]) -> list[tuple[int, float]]:
-    """Partenaires de `chooser` (avec leur poids) qui laissent une répartition complète du reste."""
+    """Partenaires de `chooser` (avec leur VRAI poids, secret) qui laissent une répartition complète du reste.
+
+    La liste (et son ordre) ne dépend que des joueurs restants et de l'écart de rang, jamais des
+    bans ni des préférences : seuls les poids en dépendent, et ils ne quittent pas le serveur.
+    """
     rest = [pid for pid in remaining if pid != chooser]
     options: list[tuple[int, float]] = []
     for partner in rest:
@@ -291,16 +328,17 @@ def spin_options(rules: DraftRules, graph: PairingGraph, chooser: int, remaining
     return options
 
 
-def shares_of(options: Sequence[tuple[int, float]]) -> list[tuple[int, float]]:
-    """Poids → parts de la roue (somme 1, arrondies)."""
-    total = sum(weight for _, weight in options)
-    if total <= 0:
-        return [(pid, 0.0) for pid, _ in options]
-    return [(pid, round(weight / total, SHARE_DIGITS)) for pid, weight in options]
+def equal_shares(partner_ids: Iterable[int]) -> list[tuple[int, float]]:
+    """Parts AFFICHÉES de la roue : égales (somme 1, arrondies). Les vrais poids restent secrets."""
+    ids = list(partner_ids)
+    if not ids:
+        return []
+    share = round(1 / len(ids), SHARE_DIGITS)
+    return [(pid, share) for pid in ids]
 
 
 def weighted_pick(options: Sequence[tuple[int, float]], rng: random.Random) -> int:
-    """Tirage proportionnel aux poids."""
+    """Tirage proportionnel aux vrais poids (côté serveur uniquement)."""
     if not options:
         raise WheelError("Aucun partenaire possible.")
     total = sum(weight for _, weight in options)
@@ -773,28 +811,34 @@ def _pairs_public(pairs: Sequence[tuple[int, int]]) -> list[dict[str, Any]]:
     return out
 
 
-def _options_public(options: Sequence[tuple[int, float]], cards: Mapping[int, Mapping[str, Any]]) -> list[dict[str, Any]]:
-    return [{**_mini(cards[pid]), "share": share} for pid, share in options]
+def _option_ids(raw_options: Iterable[Any]) -> list[int]:
+    """Partenaires d'un tour enregistré : `[id, …]` (ou `[[id, part], …]`, format d'avant : part ignorée)."""
+    return [int(item[0] if isinstance(item, (list, tuple)) else item) for item in raw_options or []]
+
+
+def _options_public(partner_ids: Sequence[int], cards: Mapping[int, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """La roue telle qu'affichée : chaque partenaire avec la même part (rien ne trahit les poids)."""
+    return [{**_mini(cards[pid]), "share": share} for pid, share in equal_shares(partner_ids)]
 
 
 def _spin_public(spin: Mapping[str, Any], cards: Mapping[int, Mapping[str, Any]]) -> dict[str, Any]:
     return {
         "index": int(spin["index"]),
         "chooser": _mini(cards[int(spin["chooser_id"])]),
-        "options": _options_public([(int(pid), float(share)) for pid, share in spin["options"]], cards),
+        "options": _options_public(_option_ids(spin["options"]), cards),
         "partner_id": int(spin["partner_id"]),
         "at": spin.get("at"),
     }
 
 
 def _next_preview(frozen: _Frozen, cards: Mapping[int, Mapping[str, Any]]) -> dict[str, Any] | None:
-    """Le prochain tour : qui tourne et la roue qu'il va lancer."""
+    """Le prochain tour : qui tourne et la roue qu'il va lancer (parts égales)."""
     remaining = frozen.remaining
     if not remaining:
         return None
     chooser = remaining[0]
-    options = shares_of(spin_options(frozen.rules, frozen.rules.graph(), chooser, remaining))
-    return {"index": len(frozen.spins) + 1, "chooser": _mini(cards[chooser]), "options": _options_public(options, cards)}
+    partners = [pid for pid, _ in spin_options(frozen.rules, frozen.rules.graph(), chooser, remaining)]
+    return {"index": len(frozen.spins) + 1, "chooser": _mini(cards[chooser]), "options": _options_public(partners, cards)}
 
 
 def _challenge_status(challenge: Challenge | None) -> str | None:
@@ -806,7 +850,8 @@ def _challenge_status(challenge: Challenge | None) -> str | None:
 def public_view(session: Session) -> dict[str, Any]:
     """`GET /api/wheel` : la roue telle que la voient les spectateurs.
 
-    Jamais de bans ; les préférences seulement dans `reveal`, une fois les duos validés.
+    Jamais de bans ni de vrais poids (parts égales) ; les préférences seulement dans `reveal`, une
+    fois les duos validés. `weights` : les facteurs de la règle, publics, pas les choix.
     """
     challenge = session.exec(select(Challenge).order_by(col(Challenge.id))).first()
     state = _current_state(session)
@@ -814,7 +859,7 @@ def public_view(session: Session) -> dict[str, Any]:
     base: dict[str, Any] = {
         "status": status,
         "challenge_status": _challenge_status(challenge),
-        "weights": {"base": WEIGHT_BASE, "one_way": WEIGHT_ONE_WAY, "mutual": WEIGHT_MUTUAL},
+        "weights": dict(PUBLIC_WEIGHTS),
         "rank_check": rank_check_enabled(challenge),
         "max_tier_gap": max(0, int(get_settings().duo_max_tier_gap)),
     }
@@ -858,16 +903,97 @@ def public_view(session: Session) -> dict[str, Any]:
     }
 
 
-def draft_view(session: Session, *, settings: Settings | None = None) -> dict[str, Any]:
-    """`GET /api/admin/draft` : choix de chaque joueur actif, incompatibilités et faisabilité."""
+def _active_players(session: Session) -> list[Player]:
+    return list(session.exec(select(Player).where(col(Player.active).is_(True)).order_by(col(Player.id))).all())
+
+
+def launch_status(session: Session, *, settings: Settings | None = None) -> dict[str, Any]:
+    """`GET /api/admin/wheel/status` : la roue peut-elle être lancée ? Sans aucun ban ni préférence.
+
+    Ce que la page de l'organisateur affiche HORS du volet secret (bouton « Lancer », message) :
+    rien ici ne dépend des choix (la faisabilité ne dépend que de l'écart de rang).
+    """
     settings = settings if settings is not None else get_settings()
     challenge = session.exec(select(Challenge).order_by(col(Challenge.id))).first()
-    players = session.exec(select(Player).where(col(Player.active).is_(True)).order_by(col(Player.id))).all()
+    players = _active_players(session)
     ids = [int(p.id) for p in players if p.id is not None]
     rules = build_rules(session, challenge, ids, settings=settings)
     names = {int(p.id): p.display_name for p in players if p.id is not None}
-    graph = rules.graph()
-    problem, blocked = feasibility_problem(rules, names, graph)
+    problem, blocked = feasibility_problem(rules, names, rules.graph())
+    start_problem = problem
+    try:
+        drawable_players(session)
+    except ValueError as exc:
+        start_problem = str(exc)
+    state = _current_state(session)
+    status = state.status if state is not None else STATUS_IDLE
+    if status == STATUS_SPINNING:
+        start_problem = "La roue est déjà lancée."
+    return {
+        "rank_check": rules.rank_check,
+        "max_tier_gap": rules.max_tier_gap,
+        "weights": dict(PUBLIC_WEIGHTS),
+        "feasibility": {"ok": problem is None, "message": problem, "blocked_player_ids": blocked},
+        "start_problem": start_problem,
+        "wheel_status": status,
+        "locked": status == STATUS_SPINNING,
+        "challenge_status": _challenge_status(challenge),
+    }
+
+
+def braved_bans(
+    pairs: Iterable[Sequence[int]], rules: DraftRules, names: Mapping[int, str]
+) -> list[dict[str, Any]]:
+    """Organisateur seulement : les duos formés malgré un ban (« 🎲 Ban bravé »).
+
+    Jamais dans la vue publique, les événements, la révélation ni Discord : les bans restent secrets.
+    """
+    braved: list[dict[str, Any]] = []
+    for pair in pairs:
+        a, b = int(pair[0]), int(pair[1])
+        a_bans, b_bans = rules.bans(a, b), rules.bans(b, a)
+        if not (a_bans or b_bans):
+            continue
+        name_a, name_b = names.get(a, f"Joueur {a}"), names.get(b, f"Joueur {b}")
+        if a_bans and b_bans:
+            detail = "chacun avait banni l'autre"
+        elif a_bans:
+            detail = f"{name_a} avait banni {name_b}"
+        else:
+            detail = f"{name_b} avait banni {name_a}"
+        braved.append(
+            {
+                "player_ids": [a, b],
+                "mutual": a_bans and b_bans,
+                "text": f"🎲 Ban bravé : {name_a} et {name_b} sont ensemble ({detail})",
+            }
+        )
+    return braved
+
+
+def _current_pairs(session: Session) -> list[tuple[int, int]]:
+    """Duos actuels en base (deux joueurs), dans l'ordre des duos."""
+    pairs: list[tuple[int, int]] = []
+    for team in session.exec(select(Team).order_by(col(Team.slot), col(Team.id))).all():
+        members = session.exec(select(Player).where(Player.team_id == team.id).order_by(col(Player.id))).all()
+        member_ids = [int(p.id) for p in members if p.id is not None]
+        if len(member_ids) == 2:
+            pairs.append((member_ids[0], member_ids[1]))
+    return pairs
+
+
+def draft_view(session: Session, *, settings: Settings | None = None) -> dict[str, Any]:
+    """`GET /api/admin/draft` : choix de chaque joueur actif, écarts de rang, faisabilité, bans bravés.
+
+    Organisateur seulement (volet « Bans et préférences » ouvert) : c'est la seule vue avec les choix.
+    """
+    settings = settings if settings is not None else get_settings()
+    status = launch_status(session, settings=settings)
+    challenge = session.exec(select(Challenge).order_by(col(Challenge.id))).first()
+    players = _active_players(session)
+    ids = [int(p.id) for p in players if p.id is not None]
+    rules = build_rules(session, challenge, ids, settings=settings)
+    blocked = set(status["feasibility"]["blocked_player_ids"])
     cards = _player_cards(session, ids)
     rows = []
     for player in players:
@@ -887,26 +1013,14 @@ def draft_view(session: Session, *, settings: Settings | None = None) -> dict[st
                 "blocked": pid in blocked,
             }
         )
-    start_problem = problem
-    try:
-        drawable_players(session)
-    except ValueError as exc:
-        start_problem = str(exc)
-    state = _current_state(session)
-    status = state.status if state is not None else STATUS_IDLE
-    if status == STATUS_SPINNING:
-        start_problem = "La roue est déjà lancée."
-    return {
-        "players": rows,
-        "rank_check": rules.rank_check,
-        "max_tier_gap": rules.max_tier_gap,
-        "weights": {"base": WEIGHT_BASE, "one_way": WEIGHT_ONE_WAY, "mutual": WEIGHT_MUTUAL},
-        "feasibility": {"ok": problem is None, "message": problem, "blocked_player_ids": blocked},
-        "start_problem": start_problem,
-        "wheel_status": status,
-        "locked": status == STATUS_SPINNING,
-        "challenge_status": _challenge_status(challenge),
-    }
+    # Duos formés (roue validée, tirage instantané…) malgré un ban ; rien pendant une roue en cours
+    braved: list[dict[str, Any]] = []
+    if status["wheel_status"] != STATUS_SPINNING:
+        all_names = {int(p.id): p.display_name for p in session.exec(select(Player)).all() if p.id is not None}
+        active = set(ids)
+        pairs = [pair for pair in _current_pairs(session) if set(pair) <= active]
+        braved = braved_bans(pairs, rules, all_names)
+    return {"players": rows, **status, "bans_braved": braved}
 
 
 # --------------------------------------------------------------------------- #
@@ -1002,11 +1116,11 @@ def spin_wheel(
         options = spin_options(frozen.rules, frozen.rules.graph(), chooser, remaining)
         if not options:  # impossible : chaque tour garde une répartition complète possible
             raise WheelError("Plus aucun partenaire possible : annule puis relance la roue.")
-        partner = weighted_pick(options, rng)
+        partner = weighted_pick(options, rng)  # vrais poids : jamais enregistrés ni envoyés
         spin = {
             "index": index,
             "chooser_id": chooser,
-            "options": [[pid, share] for pid, share in shares_of(options)],
+            "options": [pid for pid, _ in options],  # la roue affichée : parts égales
             "partner_id": partner,
             "at": utcnow().isoformat(),
         }

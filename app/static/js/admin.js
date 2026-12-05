@@ -618,7 +618,7 @@
     const gap = wheelInfo && Number.isFinite(wheelInfo.max_tier_gap) ? wheelInfo.max_tier_gap : 1;
     const tiers = `${gap} tier${gap > 1 ? 's' : ''}`;
     const on = ar.settings.duo_rank_check.checked;
-    ar.rankHelp.textContent = `${on ? 'Activé' : 'Désactivé : seuls les bans séparent les joueurs. Une fois activé'} : deux joueurs à plus de ${tiers} d'écart en Solo/Duo ne peuvent pas être en duo (Master, Grand Maître et Challenger comptent comme un tier au-dessus de Diamant ; un joueur sans rang va avec tout le monde). La roue en tient compte. Écart maximal : ${tiers} (DUO_MAX_TIER_GAP dans .env).`;
+    ar.rankHelp.textContent = `${on ? 'Activé' : 'Désactivé : tous les duos sont possibles (les bans les rendent seulement plus rares). Une fois activé'} : deux joueurs à plus de ${tiers} d'écart en Solo/Duo ne peuvent pas être en duo (Master, Grand Maître et Challenger comptent comme un tier au-dessus de Diamant ; un joueur sans rang va avec tout le monde). La roue en tient compte. Écart maximal : ${tiers} (DUO_MAX_TIER_GAP dans .env).`;
   }
 
   /* ---------- Barème, points, contrôle des rangs ---------- */
@@ -1153,7 +1153,7 @@
     els.teamsHelp.hidden = readOnly;
     els.teamsActions.hidden = readOnly;
     // Tirage au hasard : seulement avant le départ (il remplace tous les duos, jokers compris).
-    // Course par étapes : les duos se forment avec la roue (bans, préférences, écart de rang).
+    // Course par étapes : les duos se forment avec la roue (écart de rang ; bans et préférences en poids secrets).
     const race = isRaceFormat();
     const autoBtn = $('#btn-team-auto');
     if (autoBtn) autoBtn.hidden = status === 'running' || race;

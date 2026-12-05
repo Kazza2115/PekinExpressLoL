@@ -1,5 +1,9 @@
 /* La roue des duos : roue animée (spectateurs et organisateur), duos formés, révélation des
-   préférences ; panneau organisateur (bans, préférences, Lancer / Tourner / Valider / Annuler). */
+   préférences ; panneau organisateur (bans, préférences, Lancer / Tourner / Valider / Annuler).
+   Secret : la roue montre des parts égales (les vrais poids restent sur le serveur) ; bans et
+   préférences (GET /api/admin/draft) ne sont demandés et affichés que dans le volet secret
+   ouvert, et retirés de la page dès qu'il se referme. Volet fermé, seul l'état du lancement
+   (GET /api/admin/wheel/status, sans aucun choix) est chargé. */
 (function () {
   'use strict';
   const App = window.App;
@@ -38,12 +42,15 @@
     notice: $('#roue-org-notice'),
     draft: $('#roue-draft'),
     draftRules: $('#roue-draft-rules'),
+    braved: $('#roue-braved'),
+    secret: $('#roue-secret'),
     legend: $('#roue-legend'),
   };
   const onRouePage = App.page === 'roue';
 
   let view = null; // GET /api/wheel
-  let draft = null; // GET /api/admin/draft (organisateur)
+  let draft = null; // GET /api/admin/draft (organisateur, volet secret ouvert seulement)
+  let orgStatus = null; // GET /api/admin/wheel/status : lancement possible ? (aucun choix dedans)
   let isOrg = false;
   let lastAnimated = 0; // dernier tour animé (index)
   let animating = false;
@@ -70,15 +77,12 @@
     return [radius * Math.sin(rad), -radius * Math.cos(rad)];
   }
 
+  /* Parts égales : la roue affichée ne trahit ni les préférences ni les bans (poids secrets). */
   function slices(options) {
-    const total = options.reduce((s, o) => s + (Number(o.share) || 0), 0) || 1;
-    let acc = 0;
-    return options.map((o, i) => {
-      const span = ((Number(o.share) || 0) / total) * 360;
-      const slice = { option: o, start: acc, end: acc + span, color: o.color || SLICE_COLORS[i % SLICE_COLORS.length] };
-      acc += span;
-      return slice;
-    });
+    const span = 360 / Math.max(1, options.length);
+    return options.map((o, i) => ({
+      option: o, start: i * span, end: (i + 1) * span, color: o.color || SLICE_COLORS[i % SLICE_COLORS.length],
+    }));
   }
 
   function shortName(name) {
@@ -92,7 +96,6 @@
     const mid = (s.start + s.end) / 2;
     const flip = mid > 180;
     const label = `<g transform="rotate(${(flip ? mid + 90 : mid - 90).toFixed(2)})"><text class="roue-label" x="${flip ? -34 : 34}" y="4" text-anchor="${flip ? 'end' : 'start'}">${esc(shortName(o.display_name))}</text></g>`;
-    const pct = `<g transform="rotate(${(flip ? mid + 90 : mid - 90).toFixed(2)})"><text class="roue-share" x="${flip ? -96 : 96}" y="3" text-anchor="${flip ? 'start' : 'end'}">${Math.round((o.share || 0) * 100)} %</text></g>`;
     let shape;
     if (span >= 359.99) {
       shape = `<circle r="${R}" fill="${s.color}"></circle>`;
@@ -101,7 +104,7 @@
       const [x1, y1] = point(s.end, R);
       shape = `<path d="M0 0 L${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${span > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z" fill="${s.color}"></path>`;
     }
-    return `<g class="roue-slice" data-player="${esc(o.player_id)}">${shape}${label}${span >= 24 && !o.color ? pct : ''}</g>`;
+    return `<g class="roue-slice" data-player="${esc(o.player_id)}">${shape}${label}</g>`;
   }
 
   function setRotation(deg) {
@@ -114,7 +117,7 @@
     els.rotor.innerHTML = list.length
       ? slices(list).map(sliceSvg).join('')
       : `<circle r="${R}" class="roue-empty"></circle><text class="roue-label" y="4" text-anchor="middle">En attente</text>`;
-    els.rotor.dataset.sig = JSON.stringify(list.map((o) => [o.player_id, o.share]));
+    els.rotor.dataset.sig = JSON.stringify(list.map((o) => o.player_id));
     setRotation(0);
   }
 
@@ -244,7 +247,7 @@
       setChooser('<span class="roue-chooser-name">Les duos sont formés 🎉</span><span class="roue-chooser-text">une couleur par duo</span>');
     } else {
       const list = v.players || [];
-      drawWheel(list.map((p) => ({ player_id: p.player_id, display_name: p.display_name, share: 1 / Math.max(1, list.length) })));
+      drawWheel(list.map((p) => ({ player_id: p.player_id, display_name: p.display_name })));
       highlight(null);
       setChooser(`<span class="roue-chooser-name">La roue attend l'organisateur</span><span class="roue-chooser-text">${list.length} joueur${list.length > 1 ? 's' : ''} sur la roue</span>`);
     }
@@ -256,11 +259,9 @@
 
   /* Duos validés : chaque joueur une part égale, à côté de son partenaire, à la couleur du duo. */
   function duoOptions(v, byId) {
-    const pairs = v.pairs || [];
-    const ids = pairs.reduce((n, p) => n + (p.player_ids || []).length, 0);
-    return pairs.flatMap((p) => (p.player_ids || []).map((id) => {
+    return (v.pairs || []).flatMap((p) => (p.player_ids || []).map((id) => {
       const pl = byId.get(id);
-      return { player_id: id, display_name: pl ? pl.display_name : '?', share: 1 / Math.max(1, ids), color: p.color };
+      return { player_id: id, display_name: pl ? pl.display_name : '?', color: p.color };
     }));
   }
 
@@ -379,7 +380,7 @@
       const v = await fetchView();
       if (v) await adopt(v, animate);
       if (after) after(v);
-      if (isOrg) loadDraft();
+      if (isOrg) loadOrg();
     });
   }
 
@@ -414,17 +415,17 @@
     if (!isOrg || !view) return;
     const spinning = view.status === 'spinning';
     const remaining = spinning ? (view.remaining || 0) : 0;
-    const problem = draft && draft.start_problem;
+    const problem = orgStatus && orgStatus.start_problem;
     show(els.btnStart, !spinning, !!problem || animating);
     els.btnStart.textContent = view.status === 'done' ? '🎡 Relancer une roue' : '🎡 Lancer la roue';
     show(els.btnSpin, spinning && remaining > 0, animating);
     els.btnSpin.textContent = animating ? 'La roue tourne…' : (view.next ? `Tourner pour ${view.next.chooser.display_name}` : 'Tourner');
     show(els.btnFinish, spinning && remaining === 0, animating);
     show(els.btnCancel, spinning, animating);
+    // Hors du volet secret : rien ici ne dépend des choix (seul l'écart de rang peut bloquer)
     let notice = '';
     let warn = false;
-    const feasMessage = draft && draft.feasibility && draft.feasibility.message;
-    if (!spinning && problem) { notice = problem === feasMessage ? 'Lancement impossible pour l\'instant : corrige les choix ci-dessous.' : problem; warn = true; }
+    if (!spinning && problem) { notice = problem; warn = true; }
     else if (spinning) notice = 'La roue tourne : les choix sont figés. « Annuler » revient au départ sans toucher aux duos existants.';
     else if (view.status === 'done') notice = 'Duos validés et annoncés sur Discord. Relancer une roue remplacera ces duos.';
     els.notice.hidden = !notice;
@@ -440,8 +441,38 @@
     return `<option value="">—</option>${opts}`;
   }
 
+  /* Le volet secret est-il vraiment ouvert (lui et, sur l'accueil, l'« Espace organisateur ») ? */
+  function secretOpen() {
+    if (!els.secret || !els.secret.open || !isOrg) return false;
+    for (let d = els.secret.parentElement && els.secret.parentElement.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) {
+      if (!d.open) return false;
+    }
+    return true;
+  }
+
+  /* Volet refermé (ou déconnexion) : plus aucun ban ni préférence dans la page. */
+  function clearDraft() {
+    draft = null;
+    els.draft.innerHTML = '';
+    els.draftRules.textContent = '';
+    els.braved.innerHTML = '';
+    els.braved.hidden = true;
+  }
+
+  const STATUS_KEYS = ['start_problem', 'feasibility', 'wheel_status', 'locked', 'rank_check', 'max_tier_gap', 'challenge_status'];
+  const statusOf = (d) => Object.fromEntries(STATUS_KEYS.map((k) => [k, d[k]]));
+
+  function renderBraved() {
+    const braved = (draft && draft.bans_braved) || [];
+    els.braved.hidden = !braved.length;
+    els.braved.innerHTML = braved.length
+      ? `<p class="roue-braved-title">Pour toi seul (jamais affiché ni révélé ailleurs) :</p><ul>${braved.map((b) => `<li>${esc(b.text)}</li>`).join('')}</ul>`
+      : '';
+  }
+
   function renderDraft() {
     if (!draft) return;
+    renderBraved();
     const players = draft.players || [];
     const names = new Map(players.map((p) => [p.player_id, p.display_name]));
     const nameList = (ids) => ids.map((id) => esc(names.get(id) || '?')).join(', ');
@@ -480,15 +511,39 @@
     }
   }
 
+  /* Le tableau des choix : seulement volet ouvert (ce qui arrive volet refermé est jeté). */
   async function loadDraft() {
-    if (!isOrg) return;
+    if (!secretOpen()) return;
     try {
-      draft = await adminCall('/api/admin/draft');
+      const d = await adminCall('/api/admin/draft');
+      if (!secretOpen()) { clearDraft(); return; }
+      draft = d;
+      orgStatus = statusOf(d);
       renderDraft();
       renderControls();
     } catch (e) {
       if (e.status !== 401) App.toastError(e);
     }
+  }
+
+  /* Volet fermé : seulement l'état du lancement (bouton « Lancer » et son message). */
+  async function loadStatus() {
+    if (!isOrg) return;
+    try {
+      orgStatus = await adminCall('/api/admin/wheel/status');
+      renderControls();
+    } catch (e) {
+      if (e.status !== 401) App.toastError(e);
+    }
+  }
+
+  function loadOrg() { return secretOpen() ? loadDraft() : loadStatus(); }
+
+  if (els.secret) {
+    els.secret.addEventListener('toggle', () => { if (secretOpen()) loadDraft(); else clearDraft(); });
+    // Accueil : refermer l'« Espace organisateur » referme aussi le volet secret
+    const outer = els.secret.parentElement && els.secret.parentElement.closest('details');
+    if (outer) outer.addEventListener('toggle', () => { if (!outer.open) els.secret.open = false; });
   }
 
   els.draft.addEventListener('change', async (e) => {
@@ -511,8 +566,9 @@
     const rowSelects = Array.from(els.draft.querySelectorAll(`select[data-player="${pid}"]`));
     rowSelects.forEach((el) => { el.disabled = true; });
     try {
-      draft = await adminCall(`/api/admin/draft/${pid}`, { method: 'PUT', body: { ban_player_id: ban, pref_player_id: pref } });
-      renderDraft();
+      const d = await adminCall(`/api/admin/draft/${pid}`, { method: 'PUT', body: { ban_player_id: ban, pref_player_id: pref } });
+      orgStatus = statusOf(d);
+      if (secretOpen()) { draft = d; renderDraft(); } else clearDraft();
       renderControls();
     } catch (err) {
       App.toastError(err);
@@ -543,7 +599,7 @@
     const v = await action(els.btnStart, () => adminCall('/api/admin/wheel/start', { method: 'POST', body: {} }));
     if (!v) return;
     enqueue(() => adopt(v, true));
-    loadDraft();
+    loadOrg();
     App.pollNow();
   });
 
@@ -563,7 +619,7 @@
     if (!res) return;
     App.pollNow();
     enqueue(() => adopt(res.wheel, true));
-    loadDraft();
+    loadOrg();
   });
 
   els.btnCancel.addEventListener('click', async () => {
@@ -572,7 +628,7 @@
     const v = await action(els.btnCancel, () => adminCall('/api/admin/wheel/cancel', { method: 'POST', body: {} }));
     if (!v) return;
     enqueue(() => adopt(v, true));
-    loadDraft();
+    loadOrg();
     App.pollNow();
   });
 
@@ -583,13 +639,15 @@
     els.stageControls.hidden = false;
     els.logout.hidden = false;
     renderControls();
-    loadDraft();
+    loadOrg();
     document.dispatchEvent(new CustomEvent('pekin:organizer', { detail: true }));
   }
 
   function lock(message) {
     isOrg = false;
-    draft = null;
+    orgStatus = null;
+    if (els.secret) els.secret.open = false;
+    clearDraft();
     els.gate.hidden = false;
     els.panel.hidden = true;
     els.stageControls.hidden = true;

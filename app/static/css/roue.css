@@ -29,7 +29,6 @@
   paint-order: stroke; stroke: rgba(0, 0, 0, 0.5); stroke-width: 2.2px; stroke-linejoin: round;
   pointer-events: none;
 }
-.roue-share { fill: rgba(255, 255, 255, 0.85); font-size: 7px; font-weight: 600; paint-order: stroke; stroke: rgba(0, 0, 0, 0.45); stroke-width: 1.8px; pointer-events: none; }
 .roue-pointer {
   position: absolute; left: 50%; top: -4px; transform: translateX(-50%);
   width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent;
@@ -93,6 +92,23 @@
 
 /* Panneau organisateur */
 .roue-org h2 { margin: 0; }
+/* Volet secret des bans et préférences : fermé au chargement, vidé dès qu'il se referme (roue.js) */
+.roue-secret-summary {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 16px;
+  border-radius: 12px; background: var(--red-soft); border: 1px solid rgba(240, 90, 90, 0.35);
+  color: var(--text); font-weight: 600; cursor: pointer; list-style: none;
+}
+.roue-secret-summary::-webkit-details-marker { display: none; }
+.roue-secret-summary::before { content: "▸"; color: var(--red); transition: transform 0.15s; }
+.roue-secret[open] > .roue-secret-summary::before { transform: rotate(90deg); }
+.roue-secret-summary:hover { border-color: rgba(240, 90, 90, 0.55); }
+.roue-secret[open] > .roue-secret-summary { margin-bottom: 16px; }
+.roue-secret-body { display: flex; flex-direction: column; gap: 12px; }
+.roue-secret-body > .help { margin: 0; }
+/* Duos formés malgré un ban : pour l'organisateur seul */
+.roue-braved { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px dashed rgba(240, 90, 90, 0.45); font-size: 13.5px; }
+.roue-braved-title { margin: 0 0 6px; font-weight: 600; color: var(--muted); }
+.roue-braved ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .roue-gate { max-width: 420px; display: flex; flex-direction: column; gap: 12px; }
 .roue-controls .btn { max-width: 100%; white-space: normal; }
 .roue-draft { display: flex; flex-direction: column; gap: 8px; }
@@ -124,4 +140,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .roue-result-card, .roue-pair, .roue-reveal-item { animation: none; }
+  .roue-secret-summary::before { transition: none; }
 }

@@ -181,6 +181,7 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
 .pe-org > .roue-org { margin-top: 0; }
 .pe-secret { margin-top: 4px; }
 .pe-secret > .pe-fold-summary { background: var(--red-soft); border-color: rgba(240, 90, 90, 0.35); }
+.pe-secret > .pe-fold-summary::before { color: var(--red); }
 
 /* Roue de l'accueil : plus grande, mais le joueur, les commandes, la roue et le résultat tiennent
    ensemble sous le sommaire (250 px : marges, joueur, bouton, résultat), dès 768 px de haut */

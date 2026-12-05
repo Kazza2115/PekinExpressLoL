@@ -55,7 +55,8 @@ démonstration), les coureurs (inscription) et **la roue des duos**, sur la mêm
 projeter : touche **P** (ou `/?presentation=1`) pour le mode présentation, une section par écran,
 Page suivante / Page précédente. Le panneau
 organisateur de la roue y est replié (« Espace organisateur »), et les bans et préférences se
-saisissent dans un second volet replié, ou sur `/roue`, loin du projecteur.
+saisissent dans un volet secret replié (ici comme sur `/roue`), loin du projecteur : la page ne
+les charge que volet ouvert et les retire dès qu'il se referme.
 
 ### Organiser une édition « Course », pas à pas
 
@@ -65,9 +66,9 @@ saisissent dans un second volet replié, ou sur `/roue`, loin du projecteur.
    d'étapes), puis ajuste au besoin chaque étape (ville, mission ou tirage au sort, quête du
    monument et ses seuils) et le barème.
 3. Les joueurs s'inscrivent sur l'accueil (nombre pair ; le nombre de places se règle dans Admin → Challenge → « Places »).
-4. **La roue** (`/roue`) le jour des choix : saisis le ban et la préférence de chacun, puis lance
-   la roue en direct ; « Valider les duos » les crée et poste les duos et la révélation des
-   préférences sur Discord.
+4. **La roue** (`/roue`) le jour des choix : saisis le ban et la préférence de chacun (volet
+   secret « Bans et préférences », à ouvrir loin du projecteur), puis lance la roue en direct ;
+   « Valider les duos » les crée et poste les duos et la révélation des préférences sur Discord.
 5. **Admin → Démarrer** (avant la 1re étape) : la course suit ensuite les étapes toute seule.
    Une fois la course partie, le format ne change plus ; une fois terminée, les étapes non plus.
 6. **Chaque arrivée, sauf la dernière** : une fois l'étape définitive (30 min après la fin) et ton
@@ -334,21 +335,43 @@ CS/min, vision, dégâts, séries, champion favori) avec le **MVP du duo** (le p
 
 Le jour des choix, la page **Roue** tire les duos en direct, sous les yeux de tout le monde :
 
-- **Les choix** (panneau « Organisateur », même mot de passe que l'Admin) : pour chaque joueur,
-  **1 ban** (ces deux-là ne seront jamais ensemble, dans un sens comme dans l'autre) et
-  **1 préférence**. Le contrôle des rangs interdit aussi deux joueurs à plus de
-  `DUO_MAX_TIER_GAP` tiers Solo/Duo d'écart (pour pouvoir jouer en duo classé).
+- **Les choix** (panneau « Organisateur », même mot de passe que l'Admin, volet secret « Bans et
+  préférences ») : pour chaque joueur, **1 ban** et **1 préférence**. Aucun des deux n'interdit
+  un duo : ce sont des **poids secrets** sur le tirage. Un ban (dans un sens comme dans l'autre)
+  rend le duo bien plus rare sans le rendre impossible (poids × 0,25, × 0,1 si les deux se sont
+  bannis) ; une préférence est un petit coup de pouce (× 1,3, × 1,6 si réciproque) ; les deux se
+  multiplient (A bannit B qui veut A : 1,3 × 0,25). Seul le contrôle des rangs interdit vraiment
+  un duo : deux joueurs à plus de `DUO_MAX_TIER_GAP` tiers Solo/Duo d'écart (pour pouvoir jouer en
+  duo classé).
 - **La roue** : « Lancer la roue » tire l'ordre de passage ; à chaque « Tourner », le joueur
-  suivant fait tourner sa roue. Une préférence agrandit un peu la part (× 1,3, × 1,6 si elle est
-  réciproque) : c'est un bonus, pas une garantie. La roue ne propose que des partenaires qui
-  laissent tout le monde avec un duo possible : elle ne se bloque jamais. Si les bans rendent
-  la répartition impossible, le site dit quels joueurs restent sans partenaire.
+  suivant fait tourner sa roue. **Tous les partenaires possibles ont la même part affichée** :
+  ni la page, ni les données qu'elle reçoit (`/api/wheel`, événements en direct) ne trahissent un
+  ban ou une préférence ; le serveur tire avec les vrais poids et la roue s'arrête sur le
+  partenaire tiré. La roue ne propose que des partenaires qui laissent tout le monde avec un duo
+  possible : elle ne se bloque jamais. Si l'écart de rang rend la répartition impossible, le site
+  dit quels joueurs restent sans partenaire.
 - **« Valider les duos »** crée les duos (comme « Former les duos au hasard »), les annonce sur
   Discord, puis **révèle qui voulait qui** (💞 réciproque et réunis, 💘 vœu exaucé, 🙃 triangle,
-  💔 râteau) sur la page et sur Discord. Les bans, eux, restent secrets.
+  💔 râteau) sur la page et sur Discord. Les bans, eux, restent secrets : seul l'organisateur
+  voit, dans le volet secret, les duos formés malgré un ban (« 🎲 Ban bravé »).
 
-Le tirage instantané de l'Admin applique les mêmes règles (bans, rangs, préférences) dès que des
-choix sont saisis (et toujours en format course).
+Ce que ça change, de bout en bout (calcul exact sur le vrai code de la roue, vérifié par
+200 000 tirages par cas, sans contrôle des rangs, les autres joueurs sans choix) : chances que deux
+joueurs finissent ensemble.
+
+| Cas | 8 joueurs | 10 joueurs | 12 joueurs |
+|---|---|---|---|
+| Aucun choix entre eux | 14,3 % | 11,1 % | 9,1 % |
+| Ban d'un seul côté | 6,8 % (≈ 2,1 fois moins) | 4,8 % (≈ 2,3 fois moins) | 3,7 % (≈ 2,5 fois moins) |
+| Ban réciproque | 4,9 % (≈ 2,9 fois moins) | 3,3 % (≈ 3,4 fois moins) | 2,4 % (≈ 3,8 fois moins) |
+| Préférence d'un seul côté | 16,6 % (× 1,16) | 13,1 % (× 1,18) | 10,9 % (× 1,2) |
+| Préférence réciproque | 18,7 % (× 1,31) | 15,0 % (× 1,35) | 12,5 % (× 1,38) |
+
+De bout en bout, un ban pèse moins que son × 0,25 : quand il reste peu de joueurs, la roue offre
+peu de choix (le dernier tour est même forcé) et le poids n'y change plus grand-chose.
+
+Le tirage instantané de l'Admin applique les mêmes règles (rangs, poids secrets des bans et
+préférences) dès que des choix sont saisis (et toujours en format course).
 
 Puis, dans Admin, **« Démarrer le challenge »** : à partir de cet instant, les parties
 comptent. Le site prend immédiatement la « photo » de rang de référence de chaque joueur.

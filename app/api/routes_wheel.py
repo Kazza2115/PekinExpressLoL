@@ -1,8 +1,11 @@
 """Roue des duos : vue publique (`GET /api/wheel`) et pilotage par l'organisateur.
 
 Routes organisateur (en-tête `X-Admin-Password`, comme `routes_admin`) :
-`GET /api/admin/draft`, `PUT /api/admin/draft/{player_id}` (ban + préférence d'un joueur),
-`POST /api/admin/wheel/start|spin|finish|cancel`. Les bans ne sont montrés qu'à l'organisateur.
+`GET /api/admin/draft`, `PUT /api/admin/draft/{player_id}` (ban + préférence d'un joueur : les
+seules réponses qui contiennent des choix), `GET /api/admin/wheel/status` (lancement possible ?
+sans aucun choix, pour le volet secret fermé), `POST /api/admin/wheel/start|spin|finish|cancel`.
+Bans et préférences ne pèsent qu'en secret sur le tirage : la roue publique montre des parts
+égales, les bans ne sont jamais montrés et les préférences seulement à la révélation finale.
 """
 
 from __future__ import annotations
@@ -40,13 +43,21 @@ def _http_error(exc: ValueError) -> HTTPException:
 
 @router.get("/api/wheel")
 def get_wheel(session: Session = Depends(get_session)) -> dict[str, Any]:
-    """État public de la roue (sans bans ; préférences seulement dans la révélation finale)."""
+    """État public de la roue : parts égales, ni bans ni vrais poids ; préférences seulement dans la
+    révélation finale."""
     return wheel.public_view(session)
 
 
 @router.get("/api/admin/draft", dependencies=ADMIN)
 async def get_draft(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Bans, préférences, écarts de rang et « bans bravés » (volet secret de l'organisateur)."""
     return wheel.draft_view(session)
+
+
+@router.get("/api/admin/wheel/status", dependencies=ADMIN)
+async def get_launch_status(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """La roue peut-elle être lancée ? Aucun ban ni préférence dans la réponse."""
+    return wheel.launch_status(session)
 
 
 @router.put("/api/admin/draft/{player_id}", dependencies=ADMIN)

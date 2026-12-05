@@ -105,11 +105,16 @@ def test_race_home_embeds_the_wheel_once_with_folded_organizer(client: TestClien
     assert 'id="roue-status"' in roue and 'id="roue-sub"' in roue  # en-tête de la section, pour roue.js
     # Espace organisateur et tableau des bans : deux <details> fermés, les bans dans le second
     assert re.search(r'<details class="pe-org" id="pe-org">\s*<summary class="pe-fold-summary">Espace organisateur', html)
-    assert re.search(r'<details class="pe-secret" id="pe-secret">\s*<summary class="pe-fold-summary">Bans et préférences', html)
-    assert not re.search(r"<details[^>]*\bopen\b[^>]*id=\"pe-(org|secret)\"", html)
+    assert re.search(
+        r'<details class="roue-secret pe-secret" id="roue-secret">\s*<summary class="roue-secret-summary pe-fold-summary">Bans et préférences',
+        html,
+    )
+    assert not re.search(r"<details[^>]*\bopen\b[^>]*id=\"(pe-org|roue-secret)\"", html)
     org = _between(html, 'id="pe-org"', 'id="arrivee"')
-    assert org.index('id="roue-org"') < org.index('id="pe-secret"') < org.index('id="roue-draft"')
+    assert org.index('id="roue-org"') < org.index('id="roue-secret"') < org.index('id="roue-braved"') < org.index('id="roue-draft"')
     assert '<h3 id="roue-org-title">Organisateur</h3>' in html
+    # Les choix ne sont jamais dans la page servie : le tableau est vide, rempli volet ouvert par roue.js
+    assert re.search(r'<div class="roue-draft" id="roue-draft" role="table" aria-label="Bans et préférences"></div>', html)
 
 
 def test_race_home_kicker_counts_archived_editions(client: TestClient, admin_headers: dict, session: Session):
@@ -159,9 +164,12 @@ def test_roue_page_is_unchanged(client: TestClient, admin_headers: dict):
         _ok(client.patch("/api/admin/race", json={"format": fmt}, headers=admin_headers))
         html = client.get("/roue").text
         assert 'data-page="roue"' in html and '<h2 id="roue-org-title">Organisateur</h2>' in html
-        for absent in ('id="pe-org"', 'id="pe-secret"', "presentation.css", "race-sections.js", "home.js"):
+        for absent in ('id="pe-org"', "pe-secret", "presentation.css", "race-sections.js", "home.js"):
             assert absent not in html, (fmt, absent)
         assert html.count('id="roue-status"') == 1 and html.count('id="roue-draft"') == 1
+        # Les bans et préférences dans un volet secret fermé, comme sur l'accueil
+        assert re.search(r'<details class="roue-secret" id="roue-secret">\s*<summary class="roue-secret-summary">Bans et préférences', html)
+        assert html.index('id="roue-secret"') < html.index('id="roue-draft"')
 
 
 def test_classic_home_is_unchanged(client: TestClient):

@@ -55,9 +55,10 @@ Spécification complète : `docs/v2-course.md`. `Challenge.format` = `classic` (
   pour la course, sinon pourquoi » par partie : fil, fiche joueur, cartes Discord).
 - `api/leaderboard.py` : en format `race`, stats calculées sur les parties comptées et duos classés
   par points ; `services/palmares.py` ajoute étapes et monuments.
-- `services/wheel.py` + `api/routes_wheel.py` : bans / préférences (`DraftChoice`), roue
-  (`WheelState`) pondérée qui ne bloque jamais (couplage parfait exact), compatibilité de rang,
-  révélation ; `services/draw.py` applique les mêmes règles au tirage instantané.
+- `services/wheel.py` + `api/routes_wheel.py` : bans / préférences (`DraftChoice`, poids secrets :
+  seul l'écart de rang interdit un duo), roue (`WheelState`) qui ne bloque jamais (couplage parfait
+  exact), parts publiques égales (vrais poids seulement dans le tirage côté serveur), révélation,
+  bans bravés (organisateur) ; `services/draw.py` applique les mêmes règles au tirage instantané.
 - `services/crates.py` + `api/routes_crates.py` : caisses de fiches malus (`MalusCrate`). Tournée
   par étape (préparation corrigeable, ordre tiré au sort, ouverture une par une), tirage côté
   serveur (rareté puis fiche ; légendaire une par duo, 3 au plus, garantie), tapis figé en base,

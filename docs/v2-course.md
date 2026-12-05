@@ -191,30 +191,62 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
 - **Choix** : l'organisateur saisit pour chaque joueur actif **1 ban** et **1 préférence**
   (table `DraftChoice` : `player_id` unique, `ban_player_id`, `pref_player_id`). Ban ≠ soi ;
   préférence ≠ soi et ≠ ban.
-- **Règles** : un ban (dans un sens ou l'autre) interdit le duo. Si `duo_rank_check`
+- **Règles** : un ban n'interdit rien, c'est un poids. Seule contrainte : si `duo_rank_check`
   (défaut vrai), deux joueurs dont les tiers Solo/Duo actuels sont à plus de
   `Settings.duo_max_tier_gap` (défaut 1) tiers d'écart ne peuvent pas être ensemble (Master,
   Grand Maître et Challenger comptent comme un tier au-dessus de Diamant ; un joueur sans rang
-  est compatible avec tout le monde). Poids de base 1 ; préférence d'un seul côté × 1,3 ;
-  réciproque × 1,6 (« petit bonus »).
+  est compatible avec tout le monde). Poids d'un duo : base 1 ; préférence d'un seul côté × 1,3,
+  réciproque × 1,6 (« petit bonus ») ; ban d'un seul côté × 0,25 (`WEIGHT_BAN_ONE_WAY`),
+  réciproque × 0,1 (`WEIGHT_BAN_MUTUAL`) ; les deux se multiplient (A bannit B qui veut A :
+  1,3 × 0,25).
+- **Secret** : la roue publique montre chaque partenaire possible avec une **part égale**
+  (`share` = 1/n) ; les vrais poids ne servent qu'au tirage côté serveur (`weighted_pick`) et ne
+  sont ni envoyés ni enregistrés (`WheelState.spins` ne garde que les ids des partenaires). La
+  liste des partenaires d'un tour ne dépend que des joueurs restants et de l'écart de rang : à
+  tirages identiques, `GET /api/wheel` et les événements `wheel_started` / `wheel_spin` sont
+  identiques avec ou sans bans et préférences (testé). `weights` (public) liste les facteurs de la
+  règle, jamais qui a choisi qui.
 - **Jamais de blocage** : avant le tirage, il doit exister au moins une répartition complète
-  valide (sinon erreur claire : quels joueurs n'ont plus de partenaire possible). À chaque tour,
-  la roue ne montre que les partenaires qui laissent une répartition complète possible pour les
-  joueurs restants (couplage parfait, recherche exacte avec mémo sur bitmask).
+  valide (sinon erreur claire : quels joueurs n'ont plus de partenaire possible à cause de l'écart
+  de rang ; les bans ne bloquent jamais). À chaque tour, la roue ne montre que les partenaires qui
+  laissent une répartition complète possible pour les joueurs restants (couplage parfait,
+  recherche exacte avec mémo sur bitmask).
+- **Effet de bout en bout** (calcul exact sur le vrai code, vérifié par 200 000 tirages par cas,
+  sans contrôle des rangs, autres joueurs sans choix) : chances que A et B finissent ensemble.
+
+  | Cas | 8 joueurs | 10 joueurs | 12 joueurs |
+  |---|---|---|---|
+  | Aucun choix entre eux | 14,3 % | 11,1 % | 9,1 % |
+  | Ban d'un seul côté | 6,8 % (÷ 2,1) | 4,8 % (÷ 2,3) | 3,7 % (÷ 2,5) |
+  | Ban réciproque | 4,9 % (÷ 2,9) | 3,3 % (÷ 3,4) | 2,4 % (÷ 3,8) |
+  | Préférence d'un seul côté | 16,6 % (× 1,16) | 13,1 % (× 1,18) | 10,9 % (× 1,2) |
+  | Préférence réciproque | 18,7 % (× 1,31) | 15,0 % (× 1,35) | 12,5 % (× 1,38) |
+  | A bannit B, B veut A | 7,7 % (÷ 1,9) | 5,6 % (÷ 2) | 4,3 % (÷ 2,1) |
+
+  Un ban pèse moins que son × 0,25 de bout en bout : les derniers tours offrent peu de choix (le
+  dernier est forcé). Le tour de chaque joueur arrive dans un ordre aléatoire, donc le joueur qui
+  tourne est uniforme parmi les restants : le calcul exact est une récurrence sur les ensembles de
+  joueurs restants.
 - **Déroulé** (état `WheelState` en base, une seule ligne) : `start` (fige joueurs, choix,
-  ordre de passage aléatoire), `spin` (le prochain joueur non apparié tourne : options
-  pondérées, tirage côté serveur, paire enregistrée), `finish` (crée les duos comme
-  `perform_draw`, statut `drawn`, Discord), `cancel`. Chaque spin publie `wheel_spin`
+  ordre de passage aléatoire), `spin` (le prochain joueur non apparié tourne : tirage pondéré
+  côté serveur, paire enregistrée), `finish` (crée les duos comme `perform_draw`, statut `drawn`,
+  Discord), `cancel`. Chaque spin publie `wheel_spin`
   `{index, chooser, options: [{player_id, display_name, icon_url, share}], partner_id, pairs}`
-  ; la page `/roue` (publique) anime la roue (parts proportionnelles à `share`) et atterrit sur
-  le partenaire ; les spectateurs voient la même chose (événements).
+  (parts égales) ; la page `/roue` (publique) anime la roue (parts égales) et atterrit dans la part
+  du partenaire tiré ; les spectateurs voient la même chose (événements).
 - **Révélation** (après `finish`, sur `/roue` et sur Discord) : préférences seulement (les bans
   ne sont jamais montrés) : 💞 réciproque et réunis, 💘 exaucée, 💔 râteau (avec qui il a
   finalement atterri), 🙃 triangle (A choisit B qui choisit C).
-- API : `GET /api/wheel` (public, sans bans ni préférences avant la fin), `GET
-  /api/admin/draft`, `PUT /api/admin/draft/{player_id} {ban_player_id, pref_player_id}`,
-  `POST /api/admin/wheel/start|spin|finish|cancel`. `POST /api/admin/draw` (tirage instantané)
-  applique les mêmes règles sans animation.
+- **Organisateur** : le volet « Bans et préférences » (fermé au chargement, sur `/roue` comme sur
+  l'accueil) ne charge `GET /api/admin/draft` qu'ouvert et vide le tableau dès qu'il se referme ;
+  volet fermé, la page ne lit que `GET /api/admin/wheel/status` (lancement possible ? aucun choix
+  dedans). Dans le volet, après la roue ou un tirage instantané : « 🎲 Ban bravé : X et Y sont
+  ensemble (X avait banni Y) » pour chaque duo formé malgré un ban (`draft_view.bans_braved`,
+  jamais public).
+- API : `GET /api/wheel` (public, parts égales, sans bans ni préférences avant la fin), `GET
+  /api/admin/draft`, `GET /api/admin/wheel/status`, `PUT /api/admin/draft/{player_id}
+  {ban_player_id, pref_player_id}`, `POST /api/admin/wheel/start|spin|finish|cancel`.
+  `POST /api/admin/draw` (tirage instantané) applique les mêmes règles sans animation.
 - La réinitialisation efface `DraftChoice` et `WheelState`.
 
 ## 10. Pages
@@ -233,9 +265,9 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
   (touche P ou `?presentation=1`). Le format classique garde l'accueil d'origine.
 - **Règles** (`/regles`) : page de présentation (règle en une phrase, déroulé d'une étape,
   barème, monuments, ce qui compte), alimentée par `/api/race` (villes, dates, quêtes, points).
-- **Roue** (`/roue`) : la roue animée, les duos formés, la révélation ; panneau organisateur
-  (saisie des bans/préférences, Démarrer/Tourner/Valider/Annuler) visible avec le mot de passe
-  Admin.
+- **Roue** (`/roue`) : la roue animée (parts égales), les duos formés, la révélation ; panneau
+  organisateur (Démarrer/Tourner/Valider/Annuler, saisie des bans/préférences dans un volet secret
+  fermé par défaut) visible avec le mot de passe Admin.
 - **Caisse** (`/caisse`) : la caisse Fret Express. Ouverture en direct (tapis animé, organisateur
   aux commandes comme la roue), caisses de l'étape, mains publiques, chances, journal avec
   « Revoir ». Démo dans la section malus de l'accueil et de `/regles`. Hors tournée,
