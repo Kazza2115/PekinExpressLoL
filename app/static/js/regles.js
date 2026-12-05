@@ -31,6 +31,8 @@
     root.innerHTML = html;
     lastHtml = html;
     root.querySelectorAll('details').forEach((d) => { if (opened.has(d.className)) d.open = true; });
+    // La caisse de démonstration des fiches malus (rien n'est tiré par le serveur)
+    if (window.CaisseStage) window.CaisseStage.mountAll(root, { catalogue });
   }
 
   async function load() {

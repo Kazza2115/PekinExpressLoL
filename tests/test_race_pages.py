@@ -1,5 +1,5 @@
 """Pages publiques de la course (format « race ») : pourquoi une partie compte ou non (fil des parties
-et fiche joueur), page des règles (/regles), navigation (Règles, Roue) et rendu `RaceUI` (node)."""
+et fiche joueur), page des règles (/regles), navigation (Règles, Roue, Caisse) et rendu `RaceUI` (node)."""
 
 from __future__ import annotations
 
@@ -163,12 +163,14 @@ def test_regles_page_embeds_the_catalogues(client: TestClient):
     assert re.search(r'<a href="/regles" class="active" aria-current="page">Règles</a>', html)
 
 
-@pytest.mark.parametrize("path", ["/", "/duos", "/dashboard", "/rankings", "/palmares", "/regles", "/roue", "/admin"])
+@pytest.mark.parametrize(
+    "path", ["/", "/duos", "/dashboard", "/rankings", "/palmares", "/regles", "/roue", "/caisse", "/admin"]
+)
 def test_navigation_links_rules_and_wheel(client: TestClient, path: str):
     html = client.get(path).text
     nav = html[html.index('<nav class="nav-links"') : html.index("</nav>")]
     assert [m for m in re.findall(r'href="([^"]+)"', nav)] == [
-        "/", "/duos", "/dashboard", "/rankings", "/palmares", "/regles", "/roue", "/admin"]
+        "/", "/duos", "/dashboard", "/rankings", "/palmares", "/regles", "/roue", "/caisse", "/admin"]
     assert "/static/css/race.css" in html
 
 

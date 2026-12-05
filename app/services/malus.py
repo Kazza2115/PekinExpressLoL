@@ -1,9 +1,11 @@
-"""Fiches malus de la course par étapes : catalogue et règles.
+"""Fiches malus de la course par étapes : catalogue, règles et chances des caisses.
 
-Un duo gagne des fiches à l'arrivée des étapes et les joue sur un AUTRE duo pour l'étape suivante.
-Ce module ne porte que le catalogue (textes affichés sur l'accueil et la page Règles). Le moteur
-(pioche, main, fiche jouée, riposte, contrôle des parties, annonces Discord) n'existe pas encore :
-en attendant, l'organisateur distribue, annonce et contrôle les fiches, et les textes le disent.
+Un duo tire ses fiches dans des caisses à l'arrivée des étapes et les joue sur un AUTRE duo pour
+l'étape suivante. Ce module porte le catalogue (textes affichés sur l'accueil, la page Règles et la
+page Caisse) et les chances des caisses (`CRATE_KINDS`, `effective_odds`, `card_pool`), source
+unique des pourcentages affichés et du tirage (`services.crates`). Le moteur des effets (fiche
+jouée, riposte, contrôle des parties) n'existe pas encore : l'organisateur annonce et contrôle les
+fiches jouées, et les textes le disent.
 Le futur moteur s'appuiera sur les clés et sur `check_rule`, qui décrit le contrôle exact à partir
 des données d'une partie (il devra aussi stocker, pour la légendaire, le joueur visé, la liste
 ordonnée des champions, rayures et remplaçants compris, telle qu'annoncée 30 min avant le départ).
@@ -23,8 +25,9 @@ Principes retenus (voir docs/v2-course.md) :
 - une seule sanction : la « partie blanche » (quota consommé, victoire à 0 LP, défaite qui fait
   perdre ses LP normalement, ni mission ni monument) ;
 - trois raretés : commune, rare, et une légendaire (Voyage organisé : le lanceur choisit le champion
-  d'un joueur du duo visé pour une partie), en 2 exemplaires pour toute la course, réservée au bas du
-  classement, qu'aucune protection n'arrête. Ses cas limites sont dans `LEGENDARY_GUIDE`.
+  d'un joueur du duo visé pour une partie), que tout duo peut tirer dans une caisse (une seule par
+  duo, 3 au plus et au moins une par course) et qu'aucune protection n'arrête. Ses cas limites sont
+  dans `LEGENDARY_GUIDE`.
 Vocabulaire : « vous » s'adresse au duo visé (accroches, consignes), « tu » au joueur qui tient
 la fiche (protections, résumé).
 """
@@ -48,6 +51,76 @@ KIND_LABELS = {KIND_MALUS: "Malus", KIND_PROTECTION: "Protection"}
 RARITY_LABELS = {RARITY_COMMON: "Commune", RARITY_RARE: "Rare", RARITY_LEGENDARY: "Légendaire"}
 # Le contrôle automatique n'existe pas encore : « vérifiable », pas « vérifiée par le bot »
 CHECK_LABELS = {CHECK_BOT: "Vérifiable par les stats", CHECK_HONOR: "Sur l'honneur"}
+
+# --------------------------------------------------------------------------- #
+# Caisses (« La caisse Fret Express ») : chances par rareté, source unique des textes et du tirage
+# --------------------------------------------------------------------------- #
+CRATE_TRAVEL, CRATE_REVENGE, CRATE_MONUMENT = "voyage", "revanche", "monument"
+CRATE_NAME = "La caisse Fret Express"
+
+
+@dataclass(frozen=True)
+class CrateKind:
+    """Une sorte de caisse : qui l'ouvre et ses chances par rareté (en %, somme 100)."""
+
+    key: str
+    emoji: str
+    name: str
+    who: str  # qui l'ouvre (texte affiché)
+    odds: tuple[tuple[str, int], ...]  # (rareté, %) dans l'ordre de RARITY_LABELS
+
+    def pct(self, rarity: str) -> int:
+        return next((pct for key, pct in self.odds if key == rarity), 0)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "emoji": self.emoji,
+            "name": self.name,
+            "who": self.who,
+            "odds": [
+                {
+                    "rarity": rarity,
+                    "label": RARITY_LABELS[rarity],
+                    "pct": pct,
+                    "cards": sum(1 for card in CARDS if card.rarity == rarity),
+                }
+                for rarity, pct in self.odds
+            ],
+        }
+
+
+CRATE_KINDS: tuple[CrateKind, ...] = (
+    CrateKind(
+        CRATE_TRAVEL,
+        "📦",
+        "Caisse de voyage",
+        "Chaque duo qui a joué l'étape",
+        ((RARITY_COMMON, 70), (RARITY_RARE, 24), (RARITY_LEGENDARY, 6)),
+    ),
+    CrateKind(
+        CRATE_REVENGE,
+        "🏮",
+        "Caisse de la revanche",
+        "La lanterne rouge, à la place de sa caisse de voyage",
+        ((RARITY_COMMON, 50), (RARITY_RARE, 38), (RARITY_LEGENDARY, 12)),
+    ),
+    CrateKind(
+        CRATE_MONUMENT,
+        "🏛️",
+        "Caisse du monument",
+        "Le conquérant du monument, en plus de sa caisse",
+        ((RARITY_COMMON, 0), (RARITY_RARE, 88), (RARITY_LEGENDARY, 12)),
+    ),
+)
+LEGENDARY_MAX = 3  # légendaires tirées au plus sur la course
+LEGENDARY_ONCE_PER_TEAM = True  # un duo ne la tire qu'une fois (même jouée ou défaussée)
+LEGENDARY_GUARANTEED = True  # toute dernière caisse de la course si aucune n'est sortie
+HAND_LIMIT = 2  # fiches en main au plus (une caisse peut faire déborder la main)
+# Le tapis : 64 tuiles, la gagnante en 56, départ sous le portique en 5, arrêt décalé d'au plus
+# 0,38 tuile autour du centre de la gagnante
+REEL_LENGTH, REEL_WIN_INDEX, REEL_START_INDEX, REEL_STOP_MAX = 64, 56, 5, 0.38
+CRATE_TIMING_MS = {"intro_ms": 2400, "roll_ms": 7000, "settle_ms": 800, "hold_ms": 4000, "legendary_hold_ms": 6000}
 
 # Définition (une seule fois, en note sous les règles) et sanction des fiches qui la mettent en jeu
 BLANK_GAME = (
@@ -225,7 +298,7 @@ CARDS: tuple[MalusCard, ...] = (
             "sort du total de l'étape (LP gagnés ou perdus, mission, monument) ; avec moins de N "
             "parties comptées, rien ne change. Avec joker : refaire le décompte avec N − 1 parties, "
             "puis celles du joker terminées après son activation. Quota désactivé "
-            "(games_per_day ≤ 0) : la fiche est retirée de la pioche."
+            "(games_per_day ≤ 0) : la fiche est retirée des caisses."
         ),
     ),
     MalusCard(
@@ -358,37 +431,56 @@ CARDS: tuple[MalusCard, ...] = (
     ),
 )
 
+
+# Aides du texte des règles (les fonctions publiques `get_crate_kind`, `odds_text`… sont plus bas)
+def _crate(key: str) -> CrateKind:
+    return next(kind for kind in CRATE_KINDS if kind.key == key)
+
+
+def _pct(kind_key: str, rarity: str) -> int:
+    return _crate(kind_key).pct(rarity)
+
+
+def _odds(kind_key: str) -> str:
+    return ", ".join(f"{pct} % {rarity}" for rarity, pct in _crate(kind_key).odds if pct > 0)
+
+
+_TRAVEL, _REVENGE, _MONUMENT = _crate(CRATE_TRAVEL), _crate(CRATE_REVENGE), _crate(CRATE_MONUMENT)
+
 # Les fiches en trois temps, avant le détail des règles (« En bref »)
 SUMMARY: tuple[str, ...] = (
-    "Gagne une fiche à l'arrivée d'une étape.",
+    "Ouvre ta caisse à l'arrivée d'une étape : elle te donne une fiche au hasard.",
     "Joue-la sur un autre duo avant le départ suivant.",
     "Il joue sous la contrainte, sauf s'il riposte avec une protection (rien n'arrête la légendaire).",
 )
 
+# Les pourcentages et le plafond de la légendaire viennent de CRATE_KINDS et LEGENDARY_MAX (« 2 fois
+# plus » est écrit en dur : un test vérifie que la revanche double bien la chance de légendaire)
 RULES: dict[str, list[str]] = {
     "earn": [
         "La 1re étape se court sans fiche : tout le monde découvre le format.",
-        "🥇 Vainqueur de l'étape : 1 fiche commune, tirée au sort.",
-        "🏛️ Conquérant du monument : 1 fiche rare, tirée au sort, en plus de ses points.",
-        "🏮 Lanterne rouge (dernier de l'étape parmi ceux qui ont joué) : choisit sa fiche commune, Amulette comprise. C'est la fiche de la revanche.",
-        "🌟 Légendaire (Voyage organisé), 2 exemplaires pour toute la course, réservés au bas du classement : au départ des étapes 2 et 3, l'organisateur annonce les 3 derniers du classement général. À l'arrivée, le mieux classé des trois sur l'étape la reçoit, en plus de ses autres fiches. Un duo ne la gagne qu'une fois.",
-        "L'organisateur distribue les fiches à l'arrivée, une fois l'étape définitive, d'après le classement d'étape corrigé qu'il publie (vainqueur, monument, lanterne rouge, légendaire). Rien n'est distribué à l'arrivée finale.",
-        "2 fiches en main au maximum, légendaire comprise. Elles restent secrètes jusqu'à ce qu'on les joue, sauf la légendaire : tout le monde sait qui la tient. Au-delà de 2, on choisit laquelle défausser : elle est perdue, sans redistribution. Les fiches non jouées sont perdues à l'arrivée finale.",
+        f"{_TRAVEL.emoji} À chaque arrivée, sauf la dernière, chaque duo qui a joué l'étape (au moins une partie comptée) ouvre une caisse de voyage : {_odds(CRATE_TRAVEL)}. Dans la rareté tirée, toutes les fiches ont la même chance, et on peut tirer deux fois la même (sauf la légendaire).",
+        f"{_REVENGE.emoji} Lanterne rouge (dernier de l'étape parmi ceux qui ont joué) : caisse de la revanche à la place de la caisse de voyage, avec 2 fois plus de chances de légendaire ({_odds(CRATE_REVENGE)}).",
+        f"{_MONUMENT.emoji} Conquérant du monument : en plus de ses points et de sa caisse, une caisse du monument, sans commune ({_odds(CRATE_MONUMENT)}).",
+        f"🌟 Légendaire : tout le monde peut la tirer, même le 1er du général. Une seule par duo et {LEGENDARY_MAX} au plus sur la course : ensuite, sa part passe aux rares. Et au moins une par course : si aucune n'est sortie avant, la toute dernière caisse de la course la donne.",
+        "L'organisateur ouvre les caisses en direct sur la page Caisse, une par une, dans un ordre tiré au sort, une fois l'étape définitive et le classement d'étape corrigé publié (au plus tard 2 h avant le départ suivant). C'est le site qui tire la fiche, et une caisse ouverte est acquise.",
+        "Tout est public : chacun voit ce que les autres tirent et gardent en main. Seul reste secret ce qu'on joue (la fiche, sa cible, ses choix), jusqu'au dévoilement.",
+        "2 fiches en main au maximum, légendaire comprise. Une caisse peut faire déborder la main : il faut revenir à 2 au plus tard 1 h avant le départ, en jouant ou en défaussant (au choix). Une fiche défaussée est perdue, comme les fiches non jouées à l'arrivée finale.",
     ],
     "play": [
         "Le lanceur, c'est le duo qui joue la fiche ; le duo visé, celui qui la subit.",
-        "Avant l'étape suivante, au plus tard 1 h avant le départ : le lanceur donne à l'organisateur la fiche, le duo visé et ses choix (rôle, champions, phrase ; pour la légendaire, le joueur visé et 3 champions dans l'ordre).",
+        "Avant l'étape suivante, au plus tard 1 h avant le départ : le lanceur donne en privé à l'organisateur la fiche, le duo visé et ses choix (rôle, champions, phrase ; pour la légendaire, le joueur visé et 3 champions dans l'ordre).",
         "1 h avant le départ, les fiches sont dévoilées : chaque malus est annoncé sur Discord avec son expéditeur. Il faut assumer !",
         "Pendant cette heure, le duo visé peut riposter avec l'Amulette ou Retour à l'envoyeur, sauf contre la légendaire. Visé par la légendaire, le joueur signale à l'organisateur, au plus tard 40 min avant le départ, les champions de sa liste qu'il ne possède pas.",
         "Au départ, le malus s'applique pour toute l'étape, la légendaire pour une seule partie. L'organisateur contrôle les parties comptées avec les données du site et crie « 🚓 Contrôle de police ! » en cas d'infraction.",
-        "Le site n'applique pas encore les fiches : à l'arrivée, l'organisateur publie sur Discord le classement d'étape corrigé (parties blanches, Sac à dos lesté, Auto-stop, Enveloppe piégée) et le général qui en découle. Un monument conquis dans une partie blanche passe, avec sa fiche rare, au duo suivant qui l'a réussi, sinon personne ne le marque. C'est ce classement qui fait foi.",
+        "Le site tire les caisses mais n'applique pas encore les fiches : à l'arrivée, l'organisateur publie sur Discord le classement d'étape corrigé (parties blanches, Sac à dos lesté, Auto-stop, Enveloppe piégée) et le général qui en découle. Un monument conquis dans une partie blanche passe, avec sa caisse du monument, au duo suivant qui l'a réussi, sinon personne ne le marque. C'est ce classement qui fait foi, pour les points comme pour les caisses.",
         "Une fiche ne sert qu'une fois.",
     ],
     "limits": [
         "Un duo joue au plus 1 malus par étape (les protections en plus) et en reçoit au plus 1 : le premier envoyé s'applique, les suivants reviennent dans la main de leur lanceur.",
-        "La légendaire est à part : elle se joue en plus du malus de l'étape, ne vise qu'un duo classé devant son lanceur au général au moment de la jouer (jamais celui que vise son autre malus) et peut s'ajouter au malus que ce duo reçoit. Un duo reçoit au plus une légendaire par étape : une deuxième revient dans la main de son lanceur.",
+        "La légendaire est à part : elle se joue en plus du malus de l'étape, sur un autre duo, avec les mêmes limites qu'un malus et jamais sur celui que vise son autre malus. Elle peut s'ajouter au malus que ce duo reçoit. Un duo reçoit au plus une légendaire par étape : une deuxième revient dans la main de son lanceur.",
         "Jamais deux fois la même cible d'affilée, jamais son propre duo, légendaire comprise.",
-        "Le dernier du classement général est intouchable : pas d'acharnement.",
+        "Le dernier du classement général est intouchable, légendaire comprise : pas d'acharnement.",
         "Fair-play d'abord : aucune fiche ne demande de perdre, de feeder, d'être AFK ou de faire un build troll. Rôle ou champion imposé, on joue pour gagner. Tout anti-jeu rend la partie blanche.",
         "Fait foi ce que Riot enregistre pour la partie (champion, rôle joué, bans, achats, durée), et une donnée absente profite au duo visé. Seules les parties comptées sont contrôlées : un remake ou une partie hors quota ne compte ni pour ni contre.",
         "L'organisateur tranche les cas imprévus (champion désactivé par Riot, phrase trop méchante…).",
@@ -396,10 +488,10 @@ RULES: dict[str, list[str]] = {
 }
 
 INTRO = (
-    "Nouveauté de cette édition, les fiches malus : jouée sur un autre duo, une fiche le sort de sa "
-    "zone de confort pendant une étape (rôle interdit, champion confisqué, mission à faire deux "
-    "fois…). À lui de gagner quand même. Et la légendaire, en 2 exemplaires seulement, choisit le "
-    "champion d'un adversaire pour une partie."
+    "Nouveauté de cette édition, les fiches malus. À l'arrivée des étapes, chaque duo ouvre sa caisse en "
+    "direct et y gagne une fiche. Jouée sur un autre duo, elle le sort de sa zone de confort pendant une "
+    "étape (rôle interdit, champion confisqué, mission à faire deux fois…). À lui de gagner quand même. Et "
+    "la légendaire, que tout le monde peut tirer, choisit le champion d'un adversaire pour une partie."
 )
 
 # La légendaire au cas par cas : (question, réponse), affiché replié sous les fiches
@@ -423,10 +515,18 @@ LEGENDARY_GUIDE: tuple[tuple[str, str], ...] = (
     ("Champion respecté", "la partie compte normalement (LP, mission, monument), victoire ou défaite. Une victoire avec un champion jamais joué peut même valider la mission « Terre inconnue », et l'organisateur salue l'exploit sur Discord. Partie blanche pour une autre raison (un autre malus enfreint) avec le bon champion : la fiche est consommée."),
     ("Aucune partie comptée commencée après le départ", "la fiche est consommée sans effet."),
     ("Protections", "aucune ne l'arrête : voir les fiches L'Amulette et Retour à l'envoyeur."),
-    ("Limites", "voir « Les limites ». Les 2 exemplaires peuvent tomber le même soir, sur deux duos différents."),
-    ("Détenteur passé 1er du général", "il n'a plus de cible et garde la fiche en main, au cas où il redescendrait."),
-    ("Obtention", "la place sur l'étape suit le classement d'étape corrigé publié par l'organisateur, celui qui fait foi. Un candidat qui n'a pas joué l'étape n'a pas de place ; si aucun des trois n'a joué, l'exemplaire est remis en jeu à l'étape suivante (étape 4 au plus tard). Un duo ne la gagne qu'une fois : si le mieux classé des trois l'a déjà eue, elle va au suivant des trois."),
-    ("Main pleine", "voir « Comment on en gagne » : elle compte dans les 2 fiches en main."),
+    ("Limites", "voir « Les limites ». Plusieurs légendaires peuvent être jouées sur la même étape, chacune sur un duo différent."),
+    ("Tirée par le 1er du général", "il la joue comme les autres, dans les mêmes limites (voir « Les limites ») : sa place au général ne change rien, ni pour la tirer ni pour la jouer."),
+    (
+        "Obtention",
+        f"elle peut sortir de toutes les caisses : {_pct(CRATE_TRAVEL, RARITY_LEGENDARY)} % dans la caisse de voyage, "
+        f"{_pct(CRATE_REVENGE, RARITY_LEGENDARY)} % dans celles de la revanche (lanterne rouge) et du monument. "
+        f"Une seule par duo, {LEGENDARY_MAX} au plus sur la course et au moins une : voir « Comment on en gagne ». "
+        "La lanterne rouge et le conquérant du monument suivent le classement d'étape corrigé publié par "
+        "l'organisateur, celui qui fait foi.",
+    ),
+    ("Déjà tirée", "un duo qui l'a tirée ne peut plus la tirer, même après l'avoir jouée ou défaussée : dans ses caisses suivantes, sa part passe aux rares."),
+    ("Main pleine", f"voir « Comment on en gagne » : elle compte dans les 2 fiches en main. Défaussée, elle est perdue, et elle compte quand même parmi les {LEGENDARY_MAX} de la course."),
     ("Contrôle à la main", "ouvrir le tableau de la première partie comptée du duo visé commencée après le départ (📊 Tableau dans les dernières parties, ou 📊 Détails sur la fiche joueur) et lire le champion du joueur visé. Si c'est le 1er de la liste définitive, c'est en règle. Sinon, regarder les bans des deux équipes et les champions des 8 joueurs hors du duo pour trouver le premier disponible. Deux minutes, sans interprétation."),
 )
 
@@ -435,8 +535,76 @@ def get_card(key: str | None) -> MalusCard | None:
     return next((card for card in CARDS if card.key == key), None)
 
 
+def get_crate_kind(key: str | None) -> CrateKind | None:
+    return next((kind for kind in CRATE_KINDS if kind.key == key), None)
+
+
+def _kind(key: str) -> CrateKind:
+    kind = get_crate_kind(key)
+    if kind is None:
+        raise ValueError(f"Caisse inconnue : {key}")
+    return kind
+
+
+def effective_odds(kind_key: str, *, legendary_open: bool = True) -> list[tuple[str, int]]:
+    """Chances (rareté, %) d'une caisse ; légendaire fermée : sa part passe aux rares (somme 100)."""
+    odds = dict(_kind(kind_key).odds)
+    if not legendary_open:
+        odds[RARITY_RARE] = odds.get(RARITY_RARE, 0) + odds.get(RARITY_LEGENDARY, 0)
+        odds[RARITY_LEGENDARY] = 0
+    return [(rarity, int(odds.get(rarity, 0))) for rarity in RARITY_LABELS]
+
+
+def card_pool(rarity: str, games_per_day: int = 10) -> list[str]:
+    """Fiches d'une rareté qui peuvent sortir d'une caisse (sans quota : pas de Sac à dos lesté)."""
+    return [
+        card.key
+        for card in CARDS
+        if card.rarity == rarity and not (card.key == "sac_a_dos_leste" and int(games_per_day or 0) <= 0)
+    ]
+
+
+def crate_card_odds(
+    kind_key: str, *, legendary_open: bool = True, games_per_day: int = 10
+) -> list[tuple[str, float]]:
+    """Chance de chaque fiche d'une caisse (somme 1) : la rareté, puis une fiche au hasard dans la
+    rareté. Seulement les fiches à chance positive, dans l'ordre du catalogue."""
+    out: list[tuple[str, float]] = []
+    for rarity, pct in effective_odds(kind_key, legendary_open=legendary_open):
+        pool = card_pool(rarity, games_per_day)
+        if pct <= 0 or not pool:
+            continue
+        out.extend((key, pct / 100 / len(pool)) for key in pool)
+    return out
+
+
+def odds_text(kind_key: str) -> str:
+    """« 70 % commune, 24 % rare, 6 % légendaire » (les 0 % sont omis)."""
+    return _odds(_kind(kind_key).key)
+
+
+def crates_catalogue() -> dict[str, Any]:
+    """Les caisses pour le front (accueil, Règles, page Caisse) : collections ordonnées en listes."""
+    return {
+        "name": CRATE_NAME,
+        "kinds": [kind.to_dict() for kind in CRATE_KINDS],
+        "legendary_max": LEGENDARY_MAX,
+        "legendary_once_per_team": LEGENDARY_ONCE_PER_TEAM,
+        "legendary_guaranteed": LEGENDARY_GUARANTEED,
+        "hand_limit": HAND_LIMIT,
+        "reel": {
+            "length": REEL_LENGTH,
+            "win_index": REEL_WIN_INDEX,
+            "start_index": REEL_START_INDEX,
+            "stop_max": REEL_STOP_MAX,
+        },
+        "timing": dict(CRATE_TIMING_MS),
+    }
+
+
 def catalogue() -> dict[str, Any]:
-    """Catalogue affiché (accueil, Règles) : fiches, règles, résumé, libellés, mode d'emploi de la légendaire."""
+    """Catalogue affiché (accueil, Règles, Caisse) : fiches, règles, résumé, libellés, mode d'emploi de
+    la légendaire et caisses (chances, tapis, minutage de l'animation)."""
     return {
         "intro": INTRO,
         "summary": list(SUMMARY),
@@ -452,4 +620,5 @@ def catalogue() -> dict[str, Any]:
             "title": LEGENDARY_GUIDE_TITLE,
             "rules": [{"title": title, "text": text} for title, text in LEGENDARY_GUIDE],
         },
+        "crates": crates_catalogue(),
     }

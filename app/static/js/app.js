@@ -1135,7 +1135,7 @@
   const PAGE_LABELS = {
     home: 'sur l’accueil', duos: 'sur la page Duos', dashboard: 'sur le classement', rankings: 'sur les rangs',
     player: 'sur une fiche joueur', admin: 'dans l’admin', palmares: 'sur le palmarès', roue: 'devant la roue',
-    regles: 'sur les règles', other: 'sur le site',
+    regles: 'sur les règles', caisse: 'devant la caisse', other: 'sur le site',
   };
   const onlinePill = $('#nav-online');
   let presenceSig = '';
@@ -1259,6 +1259,23 @@
   App.mutedEvents = new Set();
   const muted = (type) => App.mutedEvents.has(type);
 
+  /* Une animation à l'écran (ouverture d'une caisse) peut retenir les toasts de partie : ils
+     s'affichent à la fin, pour le temps qui leur restait (sons et notifications ne sont pas retenus). */
+  const toastHolders = new Set();
+  const heldToasts = [];
+  App.holdGameToasts = function (key, on) {
+    if (on) { toastHolders.add(key); return; }
+    if (!toastHolders.delete(key) || toastHolders.size) return;
+    // Montrés après l'animation, avec leur durée entière ; trop anciens (plus d'une minute), oubliés
+    const now = Date.now();
+    heldToasts.splice(0).filter(({ at }) => now - at < 60000).slice(-3)
+      .forEach(({ message, opts }) => App.toast(message, opts));
+  };
+  function gameToast(message, opts) {
+    if (toastHolders.size) { heldToasts.push({ message, opts, at: Date.now() }); return; }
+    App.toast(message, opts);
+  }
+
   /* Libellés communs pour les toasts et notifications. */
   function who(d) {
     return d.display_name || d.player_name || (d.player && d.player.display_name) || 'Un joueur';
@@ -1276,7 +1293,7 @@
     const team = teamOf(d);
     const champ = champOf(d);
     const msg = `🔴 ${who(d)}${team ? ` (${team})` : ''} lance une partie${champ ? ` — ${champ}` : ''}`;
-    App.toast(msg, { type: 'live', timeout: 15000 });
+    gameToast(msg, { type: 'live', timeout: 15000 });
     App.notify(msg, 'Va l’encourager (ou le troll) !', `live-${d.player_id || who(d)}`, { requireInteraction: true });
     App.playAlert();
     App.flashTitle(`🔴 ${who(d)} en game`);
@@ -1284,7 +1301,7 @@
   });
   App.onEvent('live_end', (d) => {
     if (muted('live_end')) { App.refreshLive(); return; }
-    App.toast(`⏹ ${who(d)} a terminé sa partie`, { type: 'info', timeout: 4000 });
+    gameToast(`⏹ ${who(d)} a terminé sa partie`, { type: 'info', timeout: 4000 });
     App.refreshLive();
   });
   // Début réel de la partie (après l'écran de chargement) ou composition arrivée entre-temps
@@ -1305,7 +1322,7 @@
     const raceNote = race && !race.counted ? ` · ne compte pas (${race.label || 'hors course'})` : '';
     const msg = win ? `✅ ${who(d)} gagne${ff}${lpTxt}${quota}${raceNote}` : `❌ ${who(d)} perd${ff}${lpTxt}${quota}${raceNote}`;
     const ignored = d.over_quota || d.outside_window || (race && !race.counted);
-    App.toast(`${msg}${champ ? ` (${champ})` : ''}`, { type: ignored ? 'warning' : (win ? 'success' : 'error'), timeout: ignored ? 10000 : 6000 });
+    gameToast(`${msg}${champ ? ` (${champ})` : ''}`, { type: ignored ? 'warning' : (win ? 'success' : 'error'), timeout: ignored ? 10000 : 6000 });
     App.notify(msg, champ ? `Partie enregistrée — ${champ}` : 'Partie enregistrée', `match-${d.match_id || Date.now()}`);
   });
   App.onEvent('draw_done', () => {
@@ -1361,6 +1378,18 @@
     }
   });
   App.onEvent('challenge_reset', () => App.toast('♻️ Le challenge a été réinitialisé.', { type: 'warning' }));
+  /* Caisses Fret Express : la page Caisse coupe ces toasts (sa scène les montre, sans rien dévoiler
+     avant le tapis) ; ailleurs, un lien pour regarder. Jamais la fiche tirée dans le toast. */
+  App.onEvent('crates_ready', (d) => {
+    if (muted('crates_ready')) return;
+    const where = d.city ? ` de ${d.city}` : (d.stage_number ? ` de l’étape\u00A0${d.stage_number}` : '');
+    App.toast(`📦 Les caisses${esc(where)} sont prêtes\u00A0: <a href="/caisse">l’ouverture commence</a>.`, { type: 'info', html: true, timeout: 12000 });
+  });
+  App.onEvent('crate_opened', (d) => {
+    if (muted('crate_opened')) return;
+    const team = (d.crate && d.crate.team && d.crate.team.name) || 'un duo';
+    App.toast(`📦 Une caisse s’ouvre pour ${esc(team)}\u00A0: <a href="/caisse">regarder en direct</a>.`, { type: 'info', html: true, timeout: 10000 });
+  });
   App.onEvent('player_registered', (d) => App.toast(`👋 ${who(d)} a rejoint le challenge`, { type: 'info', timeout: 4000 }));
   App.onEvent('player_linked', (d) => App.toast(`🔗 ${who(d)} a lié son compte`, { type: 'success', timeout: 4000 }));
 

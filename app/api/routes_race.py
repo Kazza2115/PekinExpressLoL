@@ -24,7 +24,7 @@ from app.config import get_settings
 from app.db.models import Challenge, ChallengeStatus, Stage
 from app.db.session import as_utc, get_session
 from app.events import bus
-from app.services import missions, monuments, race
+from app.services import crates, missions, monuments, race
 
 router = APIRouter()
 admin_router = APIRouter(prefix="/api/admin/race", dependencies=[Depends(require_admin)])
@@ -32,6 +32,10 @@ admin_router = APIRouter(prefix="/api/admin/race", dependencies=[Depends(require
 TeamId = Annotated[int, Path(ge=1, le=2**31 - 1)]
 StageNumber = Annotated[int, Path(ge=1, le=race.MAX_STAGES)]
 STAGE_NOT_FOUND = "Étape introuvable."
+CRATES_STAGE_LOCKED = (
+    "Des caisses ont déjà été préparées pour cette étape ou une suivante : la supprimer décalerait leurs étapes."
+)
+CRATES_GENERATE_LOCKED = "Des caisses ont déjà été préparées : régénérer les étapes les mélangerait."
 
 
 # ---------------------------------------------------------------------------
@@ -246,6 +250,8 @@ async def generate_stages(
     """Planifie `count` étapes consécutives, un soir par jour à partir de `first_date` (villes,
     monuments et missions gardés par numéro)."""
     _ensure_stages_editable(challenge)
+    if crates.crates_exist(session):
+        raise _bad_request(CRATES_GENERATE_LOCKED)
     first = _parse_first_date(body.first_date)
     try:
         start = race.parse_hhmm(body.start)
@@ -315,6 +321,8 @@ async def delete_stage(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=STAGE_NOT_FOUND)
     if len(stages) == 1:
         raise _bad_request("Il faut au moins une étape.")
+    if crates.crates_exist_from(session, number):
+        raise _bad_request(CRATES_STAGE_LOCKED)
     session.delete(stage)
     session.flush()
     race.renumber_stages(session, [s for s in stages if s is not stage])

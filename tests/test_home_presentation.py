@@ -482,3 +482,83 @@ def test_start_button_is_reserved_to_the_organizer():
     assert "document.addEventListener('pekin:organizer'" in source
     roue = (STATIC / "js" / "roue.js").read_text(encoding="utf-8")
     assert roue.count("new CustomEvent('pekin:organizer'") == 2  # unlock + lock
+
+
+# --------------------------------------------------------------------------- #
+# La caisse Fret Express en démonstration (section des fiches malus)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
+@pytest.mark.parametrize("page", ["home", "regles"])
+def test_malus_section_has_the_crate_demo(page: str):
+    catalogue = race_catalogue()
+    out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": page, "edition": 2,
+                   "kickers": page == "home", "maxPlayers": 12})
+    html = out["sections"]["malus"]
+    assert html.count('<div class="cx-demo" data-caisse-demo>') == 1
+    assert html.count('<div class="cx-demo-stage"></div>') == 1
+    # Après la note sur la partie blanche, avant la grille des fiches (toujours 12)
+    assert html.index("mc-blank") < html.index("cx-demo") < html.index('<div class="mc-grid"')
+    assert html.count('<article class="mc-card') == len(malus.CARDS) == 12
+    demo = _between(html, '<div class="cx-demo"', '<div class="mc-grid"')
+    assert '<h3 class="cx-demo-title">La caisse Fret Express</h3>' in demo
+    assert ('<span class="rg-kicker">Comment on gagne une fiche</span>' in demo) is (page == "home")
+    assert demo.count('<li class="cx-kind"') == len(malus.CRATE_KINDS) == 3
+    for kind in malus.CRATE_KINDS:
+        assert f'data-kind="{kind.key}"' in demo and _esc(kind.name) in demo
+    assert "70 % commune · 24 % rare · 6 % légendaire" in demo
+    assert "88 % rare · 12 % légendaire" in demo  # la part nulle (commune du monument) n'est pas affichée
+    assert 'style="--pct:0"' not in demo
+    assert "Démo : rien n’est gagné, rien n’est compté." in demo and 'href="/caisse"' in demo
+    # Le déroulé d'une étape annonce l'ouverture des caisses à l'arrivée
+    assert "Une fois le classement corrigé publié, les caisses s’ouvrent en direct : une caisse par duo qui a joué (sauf à l’arrivée finale)." in out["sections"]["steps"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
+def test_malus_section_without_crates_has_no_demo():
+    catalogue = race_catalogue()
+    catalogue["malus"].pop("crates")
+    out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                   "kickers": True, "maxPlayers": 12})
+    assert "cx-demo" not in out["sections"]["malus"] and "data-caisse-demo" not in out["sections"]["malus"]
+    assert out["sections"]["malus"].count('<article class="mc-card') == 12
+    assert "les caisses s’ouvrent" not in out["sections"]["steps"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
+def test_crate_demo_escapes_the_catalogue():
+    catalogue = race_catalogue()
+    catalogue["malus"]["crates"]["name"] = HOSTILE
+    for kind in catalogue["malus"]["crates"]["kinds"]:
+        for field in ("key", "emoji", "name", "who"):
+            kind[field] = HOSTILE
+        for odd in kind["odds"]:
+            odd["rarity"] = HOSTILE
+            odd["pct"] = HOSTILE
+    catalogue["malus"]["crates"]["kinds"][0]["odds"][0] = {"rarity": "commune", "pct": 250}
+    catalogue["malus"]["crates"]["kinds"][1]["odds"][0] = {"rarity": HOSTILE, "pct": 10}
+    catalogue["malus"]["cards"][0]["rarity"] = HOSTILE  # une rareté hostile, mais présente au catalogue
+    out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                   "kickers": True, "maxPlayers": 12})
+    html = out["sections"]["malus"]
+    assert "<img" not in html and 'onerror="' not in html
+    assert "&lt;img" in html and "cx-demo" in html
+    # Pourcentages : des nombres bornés (une valeur non numérique compte pour 0, donc absente)
+    assert re.findall(r"--pct:([^\"]*)\"", html) == ["100", "10"]
+    assert re.findall(r'<span class="(is-[^"]+)" style="--pct:10"', html) == ["is-img-src-x-onerror-alert-1"]
+    assert "10 % &lt;img" in html
+    assert html.count('class="cx-kind"') == 3
+
+
+def test_home_and_regles_load_the_crate_stage(client: TestClient, admin_headers: dict):
+    _ok(client.patch("/api/admin/race", json={"format": "race"}, headers=admin_headers))
+    for path in ("/", "/regles"):
+        html = client.get(path).text
+        assert "/static/js/caisse-stage.js?v=" in html and "/static/css/caisse.css?v=" in html, path
+        assert html.index("caisse-stage.js") < html.index("home.js" if path == "/" else "regles.js"), path
+    home = (STATIC / "js" / "home.js").read_text(encoding="utf-8")
+    assert "CaisseStage.mountAll(peRoot, { catalogue })" in home
+    assert "'#roue .roue-layout, #malus .cx-demo, #malus .mc-grid, #malus .mc-card.is-legendaire'" in home
+    assert "'crate_opened', 'crates_ready'" in home  # pas de toast de caisse sur l'accueil projeté
+    assert "CaisseStage.mountAll(root, { catalogue })" in (STATIC / "js" / "regles.js").read_text(encoding="utf-8")

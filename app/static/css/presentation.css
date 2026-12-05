@@ -15,7 +15,7 @@
    (scroll-padding-top, app.css) ; la marge des sections n'ajoute que le sommaire collant. home.js lit
    ces deux valeurs (landing) : ne pas les cumuler ailleurs. */
 .pe-hero, .pe-section,
-.pe-roue .roue-layout, .pe-malus .mc-grid,
+.pe-roue .roue-layout, .pe-malus .cx-demo, .pe-malus .mc-grid,
 .pe-malus .mc-card.is-legendaire { scroll-margin-top: var(--pe-toc-h, 60px); }
 
 /* Inscriptions (par défaut) : la présentation complète, les coureurs, puis la roue en conclusion */

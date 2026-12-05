@@ -236,6 +236,26 @@ def wheel_page(request: Request, session: Session = Depends(get_session)) -> Res
     return _render(request, "roue.html", _context(request, "roue", session))
 
 
+@router.get("/caisse", response_class=HTMLResponse, include_in_schema=False)
+def crate_page(request: Request, session: Session = Depends(get_session)) -> Response:
+    """La caisse Fret Express : ouverture des caisses de fiches malus en direct (organisateur aux
+    commandes, comme la roue), mains publiques, chances, journal. Catalogue et état intégrés."""
+    ctx = _context(request, "caisse", session, race_catalogue=race_catalogue(), crates_state=_crates_view(session))
+    return _render(request, "caisse.html", ctx)
+
+
+def _crates_view(session: Session) -> dict[str, Any]:
+    """État public des caisses (`GET /api/crates`) ; {} en cas d'erreur : la page reste servie et le
+    JS relit l'API."""
+    try:
+        from app.services import crates  # import local : pages seulement
+
+        return crates.public_view(session)
+    except Exception:  # noqa: BLE001 — table absente, données incohérentes : la page s'affiche quand même
+        log.exception("État des caisses indisponible")
+        return {}
+
+
 @router.get("/admin", response_class=HTMLResponse, include_in_schema=False)
 def admin(request: Request, session: Session = Depends(get_session)) -> Response:
     return _render(request, "admin.html", _context(request, "admin", session))

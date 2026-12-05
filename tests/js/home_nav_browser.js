@@ -1,6 +1,7 @@
 // Harnais navigateur pour tests/test_home_browser.py : ouvre l'accueil « race » dans Chromium
 // (Playwright) en mode présentation et rapporte la navigation :
-//  - chaque appui sur Page suivante (défilement doux) : position, arrêts posés ;
+//  - chaque appui sur Page suivante (défilement doux) : position, arrêts posés (sections, roue, caisse de
+//    démo, grille et légendaire des fiches) ;
 //  - deux appuis rapprochés (pendant le défilement) ;
 //  - Page précédente depuis le bas ;
 //  - un clic sur une pastille du sommaire (pastille active, section à sa place) ;
@@ -45,7 +46,7 @@ async function main() {
       const px = (v) => parseFloat(v) || 0;
       const pad = px(getComputedStyle(document.documentElement).scrollPaddingTop);
       const shown = (el) => !el.hidden && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
-      const els = [...document.querySelectorAll('#pe-home .pe-hero, #pe-home .pe-section, #roue .roue-layout, #malus .mc-grid, #malus .mc-card.is-legendaire')]
+      const els = [...document.querySelectorAll('#pe-home .pe-hero, #pe-home .pe-section, #roue .roue-layout, #malus .cx-demo, #malus .mc-grid, #malus .mc-card.is-legendaire')]
         .filter(shown);
       const maxY = document.documentElement.scrollHeight - innerHeight;
       const stops = els.map((el) => {

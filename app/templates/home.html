@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Accueil · {{ challenge.name }}{% endblock %}
 {% block head %}{% if challenge.format == 'race' %}<link rel="stylesheet" href="/static/css/roue.css?v={{ asset_v }}">
-<link rel="stylesheet" href="/static/css/presentation.css?v={{ asset_v }}">{% endif %}{% endblock %}
+<link rel="stylesheet" href="/static/css/presentation.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/css/caisse.css?v={{ asset_v }}">{% endif %}{% endblock %}
 
 {% block content %}
 {% if challenge.format == 'race' %}
@@ -181,6 +182,7 @@
 {% block scripts %}
 <script src="/static/js/race-ui.js?v={{ asset_v }}"></script>
 {% if challenge.format == 'race' %}<script src="/static/js/race-sections.js?v={{ asset_v }}"></script>
+<script src="/static/js/caisse-stage.js?v={{ asset_v }}"></script>
 {% endif %}<script src="/static/js/home.js?v={{ asset_v }}"></script>
 {% if challenge.format == 'race' %}<script src="/static/js/roue.js?v={{ asset_v }}"></script>
 {% endif %}{% endblock %}

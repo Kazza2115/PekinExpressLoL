@@ -58,6 +58,12 @@ Spécification complète : `docs/v2-course.md`. `Challenge.format` = `classic` (
 - `services/wheel.py` + `api/routes_wheel.py` : bans / préférences (`DraftChoice`), roue
   (`WheelState`) pondérée qui ne bloque jamais (couplage parfait exact), compatibilité de rang,
   révélation ; `services/draw.py` applique les mêmes règles au tirage instantané.
+- `services/crates.py` + `api/routes_crates.py` : caisses de fiches malus (`MalusCrate`). Tournée
+  par étape (préparation corrigeable, ordre tiré au sort, ouverture une par une), tirage côté
+  serveur (rareté puis fiche ; légendaire une par duo, 3 au plus, garantie), tapis figé en base,
+  mains publiques, récapitulatif Discord. Front : `static/js/caisse-stage.js` (scène réutilisable :
+  démo de l'accueil et de `/regles`, page `/caisse`), `static/js/caisse.js`,
+  `static/css/caisse.css`. Chances et textes : `services/malus.py` (`CRATE_KINDS`).
 - `api/routes_race.py` : `GET /api/race`, `GET /api/race/teams/{id}`, admin `/api/admin/race…`.
 - Front : `static/js/race-ui.js` + `static/css/race.css` (route, carte d'étape, classement par
   points), pages `/regles`, `/roue`, sections Course / Roue de l'Admin, palmarès de la course.

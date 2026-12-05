@@ -39,7 +39,7 @@ from app.db.session import as_utc, get_session
 from app.services.bootstrap import apply_default_schedule, parse_fr_datetime
 from app.events import bus
 from app.riot import get_api, reset_api
-from app.services import double_lp, gifs, notifications, palmares, wheel
+from app.services import crates, double_lp, gifs, notifications, palmares, wheel
 from app.services.announce import announce_palmares_now, announce_start_if_due, announce_start_now, announce_status
 from app.services.draw import perform_draw, team_identity
 from app.services.race import is_race
@@ -470,6 +470,7 @@ async def reset_challenge(
         session.add(player)
     session.flush()
     session.execute(delete(Joker))
+    crates.reset_crates(session)  # caisses de fiches malus (clé étrangère vers les duos)
     session.execute(delete(Team))
     if not keep_players:
         session.execute(delete(Player))
@@ -622,6 +623,7 @@ async def delete_team(
     session.flush()
     for joker in session.exec(select(Joker).where(Joker.team_id == team_id)).all():
         session.delete(joker)
+    crates.delete_team_crates(session, team_id)
     session.delete(team)
     session.commit()
     bus.publish("teams_changed", {"action": "deleted", "team_id": team_id, "player_ids": released})
@@ -921,6 +923,7 @@ async def delete_demo_players(
             if team is not None and not _team_player_ids(session, team_id):
                 for joker in session.exec(select(Joker).where(Joker.team_id == team_id)).all():
                     session.delete(joker)
+                crates.delete_team_crates(session, team_id)
                 session.delete(team)
                 removed_team_ids.append(team_id)
         session.flush()

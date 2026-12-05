@@ -35,19 +35,25 @@ explique tout aux joueurs, avec les vraies dates et les vrais réglages.
 - **Provisoire puis définitif** : une étape reste provisoire 30 min après sa fin (le temps que
   Riot publie les dernières parties).
 - **Discord** : départ de chaque étape (ville, mission, monument), monument conquis, arrivée
-  (podium de l'étape, classement général), puis le palmarès à la fin.
-- **Fiches malus** (catalogue `app/services/malus.py`, présenté sur l'accueil et `/regles`) :
-  12 fiches (10 pièges, 2 parades : 8 communes, 3 rares et 1 légendaire) gagnées à l'arrivée
-  d'une étape et jouées sur un autre duo avant l'étape suivante. Elles font jouer autrement plutôt
-  que jouer moins (rôle interdit ou imposé, champion confisqué…) ; la légendaire, **Voyage
-  organisé** (2 exemplaires pour le bas du classement), choisit le champion d'un adversaire pour
-  une partie. Pour l'instant, l'organisateur les distribue, les annonce et les contrôle à la main :
-  le moteur (main, pioche, contrôle automatique) reste à écrire.
+  (podium de l'étape, classement général), récapitulatif des caisses après chaque tournée, puis le
+  palmarès à la fin.
+- **Fiches malus** (catalogue `app/services/malus.py`, présentées sur l'accueil et `/regles`) :
+  12 fiches (10 pièges, 2 parades : 8 communes, 3 rares et 1 légendaire). À chaque arrivée sauf
+  la dernière, chaque duo qui a joué **ouvre sa caisse** en direct sur la page **Caisse**
+  (`/caisse`) : un tapis de fiches défile, ralentit et s'arrête sur la sienne (caisse de voyage
+  70/24/6 %, caisse de la revanche pour la lanterne rouge 50/38/12 %, caisse du monument en plus
+  pour son conquérant 0/88/12 %). Les fiches se jouent sur un autre duo avant l'étape suivante et
+  font jouer autrement plutôt que jouer moins (rôle interdit ou imposé, champion confisqué…). La
+  légendaire, **Voyage organisé**, que tout le monde peut tirer (une par duo, 3 au plus, au moins
+  une par course), choisit le champion d'un adversaire pour une partie. Le site tire les caisses
+  et tient les mains, qui sont publiques ; l'organisateur annonce et contrôle les fiches jouées à
+  la main : le moteur des effets reste à écrire.
 
 **L'accueil en format Course** est la page de présentation de l'édition : la route, le déroulé
-d'une étape, les points, les monuments, les missions, les fiches malus, les coureurs (inscription)
-et **la roue des duos**, sur la même page. À projeter : touche **P** (ou `/?presentation=1`) pour
-le mode présentation, une section par écran, Page suivante / Page précédente. Le panneau
+d'une étape, les points, les monuments, les missions, les fiches malus (avec une caisse de
+démonstration), les coureurs (inscription) et **la roue des duos**, sur la même page. À
+projeter : touche **P** (ou `/?presentation=1`) pour le mode présentation, une section par écran,
+Page suivante / Page précédente. Le panneau
 organisateur de la roue y est replié (« Espace organisateur »), et les bans et préférences se
 saisissent dans un second volet replié, ou sur `/roue`, loin du projecteur.
 
@@ -64,6 +70,11 @@ saisissent dans un second volet replié, ou sur `/roue`, loin du projecteur.
    préférences sur Discord.
 5. **Admin → Démarrer** (avant la 1re étape) : la course suit ensuite les étapes toute seule.
    Une fois la course partie, le format ne change plus ; une fois terminée, les étapes non plus.
+6. **Chaque arrivée, sauf la dernière** : une fois l'étape définitive (30 min après la fin) et ton
+   classement corrigé publié, ouvre la page **Caisse**, connecte-toi (mot de passe Admin), vérifie
+   la lanterne rouge et le monument, puis « Préparer les caisses » et « Ouvrir la caisse
+   suivante », une par une, en direct (touche P pour projeter). Le récapitulatif part sur Discord à
+   la fin. Au plus tard 2 h avant le départ suivant.
 
 **Un joueur abandonne en cours de course ?** Admin → Joueurs : désactive-le. Il reste rattaché à
 son duo (« remplacé ») : les parties qu'il a jouées avec son coéquipier restent comptées. Choisis

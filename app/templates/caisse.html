@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}La caisse · {{ challenge.name }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/css/presentation.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/css/caisse.css?v={{ asset_v }}">
+{% endblock %}
+
+{% block content %}
+{#- La caisse Fret Express : la scène (CaisseStage), la tournée, les mains, les chances et le journal
+    sont rendus par caisse.js à partir de #caisse-state (GET /api/crates) et #caisse-catalogue. Le
+    rendu serveur ci-dessous n'est qu'un premier affichage : il ne montre aucune fiche tirée (une
+    caisse en cours d'animation ne doit pas être dévoilée avant le tapis). -#}
+{%- set state = crates_state or {} -%}
+{%- set race_on = challenge.format == 'race' -%}
+{%- set current = state.get('round') -%}
+{%- set sealed = (current.total - current.opened) if current else 0 -%}
+{#- Toutes les étapes qui distribuent sont passées (l'arrivée finale n'en distribue pas) -#}
+{%- set dist = state.get('stages') or [] -%}
+{%- set no_more = dist and not (dist | selectattr('state', 'in', ['waiting', 'ready', 'opening']) | list) -%}
+<div class="cx-page" id="cx-page" data-format="{{ challenge.format }}">
+  <div class="page-head cx-head"><div>
+    <span class="section-label">Livraison spéciale</span>
+    <h1 class="page-title">La caisse Fret Express <span id="cx-status">{% if race_on and sealed %}<span class="chip chip-gold">{{ sealed }} à ouvrir</span>{% elif race_on and state.get('history') %}<span class="chip">Tout est ouvert</span>{% endif %}</span></h1>
+    <p class="page-sub" id="cx-sub">
+      {%- if not race_on -%}Les caisses n'existent qu'en course par étapes.
+      {%- elif challenge.status == 'finished' -%}La course est finie : les fiches non jouées sont perdues.
+      {%- else -%}Une caisse par duo à chaque arrivée, sauf la dernière : le tapis défile, ralentit et s'arrête sur sa fiche. Les ouvertures passent en direct sur tous les écrans.
+      {%- endif -%}
+    </p>
+  </div></div>
+  {% if race_on %}
+  <div id="cx-stage-root"></div>
+  <div class="cx-grid">
+    <div class="cx-col cx-col-main">
+    <section class="card cx-round-card" id="cx-round">
+      <div class="section-head"><span class="section-label">L'ouverture</span>{% if current %}<span class="chip">{{ current.opened }}/{{ current.total }}</span>{% endif %}</div>
+      {% if current %}
+      <h2 class="cx-round-title">Les caisses de {{ current.city }} · étape {{ current.stage_number }}</h2>
+      <ol class="cx-round-list">
+        {% for item in current.order %}
+        <li class="cx-round-item" style="--team-color: {{ item.team.color }}">{{ item.kind_emoji }} {{ item.team.name }} · {% if item.status == 'sealed' %}<span class="muted">À ouvrir</span>{% else %}Ouverte{% endif %}</li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      {% if no_more %}<p class="muted">Plus aucune caisse : l'arrivée finale n'en distribue pas.</p>{% else %}<p class="muted">Aucune caisse en attente. Les prochaines arrivent avec les résultats de l'étape.</p>{% endif %}
+      {% endif %}
+    </section>
+    <section class="card cx-log-card">
+      <div class="section-head"><span class="section-label">Le journal</span></div>
+      <ol class="cx-log" id="cx-log">
+        {% if state.get('history') %}<li class="muted">Chargement…</li>{% else %}<li class="muted">Aucune caisse ouverte pour l'instant.</li>{% endif %}
+      </ol>
+    </section>
+    </div>
+    <div class="cx-col cx-col-side">
+    <section class="card cx-hands-card">
+      <div class="section-head"><span class="section-label">Les mains</span><span class="muted">2 fiches au plus, légendaire comprise</span></div>
+      <ul class="cx-hands" id="cx-hands">
+        {% for team in state.get('teams') or [] %}
+        <li class="cx-hand" style="--team-color: {{ team.color }}">{{ team.name }} · {{ team.hand | length }}/{{ state.rules.hand_limit if state.get('rules') else 2 }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="card cx-odds-card" id="cx-odds">
+      <div class="section-head"><span class="section-label">Les chances</span></div>
+      <ul class="cx-kinds">
+        {% for kind in race_catalogue.malus.crates.kinds if race_catalogue.malus and race_catalogue.malus.crates %}
+        <li class="cx-kind" data-kind="{{ kind.key }}">{{ kind.emoji }} {{ kind.name }} : {% for odd in kind.odds if odd.pct > 0 %}{{ odd.pct }} % {{ odd.rarity }}{% if not loop.last %} · {% endif %}{% endfor %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    </div>
+  </div>
+  <details class="pe-org cx-org" id="cx-org">
+    <summary class="pe-fold-summary">Espace organisateur</summary>
+    <div class="cx-org-body" id="cx-org-body">
+      <p class="help">Ouvre les caisses une fois l'étape définitive et ton classement corrigé publié, au plus tard 2 h avant le départ suivant. Touche P pour projeter.</p>
+    </div>
+  </details>
+  <button type="button" class="btn btn-primary cx-jump" id="cx-jump" hidden>📦 Une caisse s'ouvre : voir ↑</button>
+  {% endif %}
+</div>
+<script type="application/json" id="caisse-catalogue">{{ race_catalogue | tojson }}</script>
+<script type="application/json" id="caisse-state">{{ crates_state | tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/race-ui.js?v={{ asset_v }}"></script>
+<script src="/static/js/race-sections.js?v={{ asset_v }}"></script>
+<script src="/static/js/caisse-stage.js?v={{ asset_v }}"></script>
+<script src="/static/js/caisse.js?v={{ asset_v }}"></script>
+{% endblock %}

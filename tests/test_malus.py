@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.services import malus
@@ -54,11 +55,14 @@ def test_rarities_and_the_single_legendary_card():
     assert voyage.kind == malus.KIND_MALUS and voyage.check == malus.CHECK_BOT
     assert voyage.duration.startswith("1 partie") and "3 champions" in (voyage.choice or "")
     assert "info.teams[].bans[]" in voyage.check_rule  # bans des deux équipes (Match.raw_json)
-    # Aucune protection ne l'arrête, et elle est rare : 2 exemplaires, réservés au bas du classement
+    # Aucune protection ne l'arrête, et elle reste rare : tout duo peut la tirer dans une caisse, une
+    # seule fois, 3 au plus sur la course, au moins une
     assert "sauf la légendaire" in malus.get_card("amulette").effect
     assert "Sans effet contre la légendaire" in malus.get_card("retour_a_l_envoyeur").effect
     earn = " ".join(malus.RULES["earn"])
-    assert "2 exemplaires pour toute la course" in earn and "3 derniers du classement général" in earn
+    for rule in ("tout le monde peut la tirer, même le 1er du général", "Une seule par duo", "3 au plus",
+                 "au moins une par course"):
+        assert rule in earn, rule
     # Son mode d'emploi : des questions courtes et leurs réponses, dans le catalogue affiché
     guide = malus.catalogue()["legendary"]
     assert guide["key"] == voyage.key and guide["title"].strip()
@@ -119,7 +123,7 @@ def test_legendary_rules_agree_with_each_other():
     assert "classement d'étape corrigé" in guide["Obtention"]
     assert "classement d'étape corrigé" in " ".join(malus.RULES["earn"])
     play = " ".join(malus.RULES["play"])
-    assert "Enveloppe piégée" in play and "avec sa fiche rare" in play
+    assert "Enveloppe piégée" in play and "avec sa caisse du monument" in play
     # Pas de copie des règles générales dans le mode d'emploi : un renvoi
     assert guide["Limites"].startswith("voir « Les limites »")
     assert guide["Main pleine"].startswith("voir « Comment on en gagne »")
@@ -167,3 +171,124 @@ def test_catalogue_is_embedded_in_home_and_rules(client: TestClient):
     for path in ("/", "/regles"):
         html = client.get(path).text
         assert '"retour_a_l_envoyeur"' in html and '"cards"' in html, path  # catalogue JSON intégré
+
+
+# --------------------------------------------------------------------------- #
+# Caisses : chances par rareté, source unique des textes et du tirage
+# --------------------------------------------------------------------------- #
+EARN_CRATES = [
+    "📦 À chaque arrivée, sauf la dernière, chaque duo qui a joué l'étape (au moins une partie comptée) ouvre "
+    "une caisse de voyage : 70 % commune, 24 % rare, 6 % légendaire. Dans la rareté tirée, toutes les fiches ont "
+    "la même chance, et on peut tirer deux fois la même (sauf la légendaire).",
+    "🏮 Lanterne rouge (dernier de l'étape parmi ceux qui ont joué) : caisse de la revanche à la place de la "
+    "caisse de voyage, avec 2 fois plus de chances de légendaire (50 % commune, 38 % rare, 12 % légendaire).",
+    "🏛️ Conquérant du monument : en plus de ses points et de sa caisse, une caisse du monument, sans commune "
+    "(88 % rare, 12 % légendaire).",
+    "🌟 Légendaire : tout le monde peut la tirer, même le 1er du général. Une seule par duo et 3 au plus sur la "
+    "course : ensuite, sa part passe aux rares. Et au moins une par course : si aucune n'est sortie avant, la "
+    "toute dernière caisse de la course la donne.",
+]
+OBTENTION = (
+    "elle peut sortir de toutes les caisses : 6 % dans la caisse de voyage, 12 % dans celles de la revanche "
+    "(lanterne rouge) et du monument. Une seule par duo, 3 au plus sur la course et au moins une : voir « Comment "
+    "on en gagne ». La lanterne rouge et le conquérant du monument suivent le classement d'étape corrigé publié "
+    "par l'organisateur, celui qui fait foi."
+)
+
+
+def test_crate_kinds_are_consistent():
+    kinds = malus.CRATE_KINDS
+    keys = [kind.key for kind in kinds]
+    assert keys == [malus.CRATE_TRAVEL, malus.CRATE_REVENGE, malus.CRATE_MONUMENT] and len(set(keys)) == 3
+    legendary, rare, common = malus.RARITY_LEGENDARY, malus.RARITY_RARE, malus.RARITY_COMMON
+    for kind in kinds:
+        assert sum(pct for _, pct in kind.odds) == 100, kind.key
+        assert [rarity for rarity, _ in kind.odds] == list(malus.RARITY_LABELS), kind.key
+        assert all(isinstance(pct, int) and pct >= 0 for _, pct in kind.odds), kind.key
+        # La légendaire reste la moins probable : au total, et face à chaque fiche rare
+        assert kind.pct(legendary) < kind.pct(rare), kind.key
+        assert kind.pct(legendary) < kind.pct(rare) / 3, kind.key
+        assert kind.emoji and kind.name and kind.who and malus.get_crate_kind(kind.key) is kind
+    travel, revenge, monument = (malus.get_crate_kind(key) for key in keys)
+    # « 2 fois plus de chances de légendaire » est écrit en dur dans les règles
+    assert revenge.pct(legendary) == 2 * travel.pct(legendary)
+    # Le mode d'emploi dit « 12 % dans celles de la revanche et du monument »
+    assert revenge.pct(legendary) == monument.pct(legendary)
+    assert monument.pct(common) == 0  # « sans commune »
+    assert malus.get_crate_kind("coffre") is None
+    # Pour le front : collections ordonnées en listes (`tojson` trie les clés des dictionnaires)
+    crates = malus.catalogue()["crates"]
+    assert crates["name"] == malus.CRATE_NAME == "La caisse Fret Express"
+    assert isinstance(crates["kinds"], list) and [k["key"] for k in crates["kinds"]] == keys
+    for data, kind in zip(crates["kinds"], kinds):
+        assert isinstance(data["odds"], list)
+        assert [(o["rarity"], o["pct"]) for o in data["odds"]] == list(kind.odds)
+        assert [o["label"] for o in data["odds"]] == list(malus.RARITY_LABELS.values())
+        assert [o["cards"] for o in data["odds"]] == [8, 3, 1]
+    assert crates["legendary_max"] == malus.LEGENDARY_MAX == 3 and crates["hand_limit"] == malus.HAND_LIMIT == 2
+    assert crates["legendary_once_per_team"] is True and crates["legendary_guaranteed"] is True
+    assert crates["reel"] == {"length": 64, "win_index": 56, "start_index": 5, "stop_max": 0.38}
+    assert crates["timing"] == {"intro_ms": 2400, "roll_ms": 7000, "settle_ms": 800, "hold_ms": 4000,
+                                "legendary_hold_ms": 6000}
+    # Les textes en pourcentage sont générés depuis CRATE_KINDS et LEGENDARY_MAX
+    assert malus.odds_text(malus.CRATE_TRAVEL) == "70 % commune, 24 % rare, 6 % légendaire"
+    assert malus.odds_text(malus.CRATE_MONUMENT) == "88 % rare, 12 % légendaire"
+    earn = malus.RULES["earn"]
+    assert malus.odds_text(malus.CRATE_TRAVEL) in " ".join(earn)
+    assert earn[1:5] == EARN_CRATES
+    assert dict(malus.LEGENDARY_GUIDE)["Obtention"] == OBTENTION
+
+
+def test_legendary_guide_follows_the_crates():
+    titles = [title for title, _ in malus.LEGENDARY_GUIDE]
+    assert len(titles) == 23 and len(set(titles)) == 23
+    assert titles[-7:] == ["Protections", "Limites", "Tirée par le 1er du général", "Obtention", "Déjà tirée",
+                           "Main pleine", "Contrôle à la main"]
+    guide = dict(malus.LEGENDARY_GUIDE)
+    assert "Détenteur passé 1er du général" not in guide
+    assert "sa place au général ne change rien" in guide["Tirée par le 1er du général"]
+    assert "sa part passe aux rares" in guide["Déjà tirée"]
+    assert "parmi les 3 de la course" in guide["Main pleine"]
+    limits = " ".join(malus.RULES["limits"])
+    # La cible de la légendaire ne dépend pas de la place du lanceur : les limites d'un malus, rien de plus
+    assert "avec les mêmes limites qu'un malus" in limits
+    assert "devant ou derrière" not in limits and "classé devant" not in limits
+    assert "intouchable, légendaire comprise" in limits
+    assert "retirée des caisses" in malus.get_card("sac_a_dos_leste").check_rule
+    assert "ouvre sa caisse en direct" in malus.INTRO and "que tout le monde peut tirer" in malus.INTRO
+    assert malus.SUMMARY[0].startswith("Ouvre ta caisse")
+
+
+def test_effective_odds_and_pools():
+    for key, closed in ((malus.CRATE_TRAVEL, [70, 30, 0]), (malus.CRATE_REVENGE, [50, 50, 0]),
+                        (malus.CRATE_MONUMENT, [0, 100, 0])):
+        base = malus.effective_odds(key)
+        assert base == list(malus.get_crate_kind(key).odds)
+        shut = malus.effective_odds(key, legendary_open=False)
+        assert [rarity for rarity, _ in shut] == list(malus.RARITY_LABELS)
+        assert [pct for _, pct in shut] == closed and sum(closed) == 100
+        for legendary_open in (True, False):
+            for games_per_day in (10, 0):
+                odds = malus.crate_card_odds(key, legendary_open=legendary_open, games_per_day=games_per_day)
+                assert abs(sum(p for _, p in odds) - 1) < 1e-9 and all(p > 0 for _, p in odds)
+                assert (malus.LEGENDARY_KEY in dict(odds)) is legendary_open
+    assert len(malus.card_pool(malus.RARITY_COMMON)) == 8 and len(malus.card_pool(malus.RARITY_RARE)) == 3
+    assert "sac_a_dos_leste" in malus.card_pool(malus.RARITY_COMMON, 10)
+    assert "sac_a_dos_leste" not in malus.card_pool(malus.RARITY_COMMON, 0)
+    assert malus.card_pool(malus.RARITY_LEGENDARY) == [malus.LEGENDARY_KEY]
+    # Chances par fiche annoncées : 8,75 % par commune (10 % sans Sac à dos lesté), 8 % par rare, 6 %
+    travel = dict(malus.crate_card_odds(malus.CRATE_TRAVEL))
+    assert round(travel["peage"], 6) == 0.0875 and round(travel["auto_stop"], 6) == 0.08
+    assert round(travel[malus.LEGENDARY_KEY], 6) == 0.06
+    assert round(dict(malus.crate_card_odds(malus.CRATE_TRAVEL, games_per_day=0))["peage"], 6) == 0.1
+    monument = dict(malus.crate_card_odds(malus.CRATE_MONUMENT))
+    assert "peage" not in monument and round(monument["auto_stop"], 4) == 0.2933
+    with pytest.raises(ValueError):
+        malus.effective_odds("coffre")
+
+
+def test_no_trace_of_the_old_legendary_rules():
+    text = json.dumps(malus.catalogue(), ensure_ascii=False).lower()
+    for old in ("exemplaire", "3 derniers", "classé devant", "bas du classement", "détenteur passé",
+                "ne la gagne qu'une fois", "restent secrètes", "pioche"):
+        assert old not in text, old

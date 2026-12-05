@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Règles · {{ challenge.name }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/presentation.css?v={{ asset_v }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/presentation.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/css/caisse.css?v={{ asset_v }}">{% endblock %}
 
 {% block content %}
 <div class="rg" id="regles-root" data-edition="{{ edition_number }}" aria-live="polite">
@@ -17,5 +18,6 @@
 {% block scripts %}
 <script src="/static/js/race-ui.js?v={{ asset_v }}"></script>
 <script src="/static/js/race-sections.js?v={{ asset_v }}"></script>
+<script src="/static/js/caisse-stage.js?v={{ asset_v }}"></script>
 <script src="/static/js/regles.js?v={{ asset_v }}"></script>
 {% endblock %}

@@ -403,6 +403,8 @@
       setHtml(el, html);
       el.hidden = !html;
     });
+    // La caisse de démonstration (fiches malus) : montée une fois, remontée si la section est réécrite
+    if (window.CaisseStage) window.CaisseStage.mountAll(peRoot, { catalogue });
   }
 
   /* Bandeau de la course : en inscriptions, seulement si la 1re étape est datée. */
@@ -462,9 +464,9 @@
       .sort((a, b) => a.top - b.top);
   }
 
-  /* Arrêts de Page suivante : les sections, plus la roue avec ses commandes, la grille des fiches et
-     la légendaire (le haut de sa rangée : projetée, elle tient alors entière à l'écran). */
-  const INNER_STOPS = '#roue .roue-layout, #malus .mc-grid, #malus .mc-card.is-legendaire';
+  /* Arrêts de Page suivante : les sections, plus la roue avec ses commandes, la caisse de démo, la
+     grille des fiches et la légendaire (le haut de sa rangée : projetée, elle tient alors entière à l'écran). */
+  const INNER_STOPS = '#roue .roue-layout, #malus .cx-demo, #malus .mc-grid, #malus .mc-card.is-legendaire';
   function stops() {
     const sections = visibleSections();
     const list = sections.slice();
@@ -544,7 +546,8 @@
   }
 
   /* Mode présentation : une section par écran, Page suivante / Page précédente, rien de privé à l'écran. */
-  const GAME_EVENTS = ['live_start', 'live_end', 'match_recorded'];
+  // Projeté : ni toast de partie, ni toast de caisse (la page Caisse a sa propre scène)
+  const GAME_EVENTS = ['live_start', 'live_end', 'match_recorded', 'crate_opened', 'crates_ready'];
   const isPresent = () => document.body.classList.contains('is-present');
 
   function setPresent(on) {

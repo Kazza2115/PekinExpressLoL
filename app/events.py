@@ -3,6 +3,13 @@
 Types d'événements publiés :
   player_registered, player_linked, draw_done, challenge_started, challenge_finished,
   challenge_reset, live_start, live_end, match_recorded, rank_changed, poll_done.
+Caisses de fiches malus (`services.crates`, page /caisse) :
+  crates_ready      {stage_number, city, total, added, next}   tournée préparée (caisses scellées)
+  crate_opened      réponse de l'ouverture (`opening_payload` : caisse et tapis, tournée, main,
+                    légendaires) ; le client l'anime puis relit GET /api/crates
+  crate_updated     {id, team_id, status}                      fiche remise en main, jouée, défaussée
+  crates_cancelled  {stage_number, dropped}                    caisses non ouvertes retirées
+  (pas d'événement de réinitialisation propre : challenge_reset suffit)
 Chaque événement : {"id": int, "type": str, "ts": iso-utc, "data": dict}.
 """
 

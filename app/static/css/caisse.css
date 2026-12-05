@@ -1,0 +1,560 @@
+/* ==========================================================================
+   La caisse Fret Express : la scène (caisse, tapis, portique, révélation), la page /caisse et la
+   démo de la section malus (accueil « race », /regles). Préfixe cx-.
+   Uniquement les jetons de app.css et race.css (thème sombre seul, comme le reste du site).
+   Chargé par caisse.html, home.html (format « race ») et regles.html.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   La scène (CaisseStage, caisse-stage.js)
+   -------------------------------------------------------------------------- */
+.cx-stage {
+  --cx-tile-w: 148px; --cx-tile-h: 184px; --cx-gap: 10px;
+  --cx-floor-h: 236px; --cx-crate-h: 200px; --cx-stage-h: 520px;
+  --cx-title: 30px; --cx-tile-name: 15px; --cx-prize-name: 28px; --cx-effect: 16px;
+  --cx-legend: linear-gradient(90deg, #a87a22, var(--accent) 30%, #fff1c2 50%, var(--accent) 70%, #a87a22);
+  position: relative; isolation: isolate; overflow: hidden; container: cx-stage / inline-size;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  min-height: var(--cx-stage-h); padding: 14px 18px 18px;
+  border-radius: 18px; border: 1px solid var(--border-strong);
+  background:
+    radial-gradient(110% 60% at 50% 100%, rgba(229, 182, 77, 0.07), transparent 65%),
+    var(--surface);
+  transition: border-color 0.4s, box-shadow 0.4s;
+}
+.cx-stage:focus { outline: none; }
+.cx-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.cx-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; position: relative; z-index: 7; }
+.cx-bar .cx-sound { margin-left: auto; gap: 6px; }
+.cx-mode.is-demo { color: var(--red); background: var(--red-soft); border-color: rgba(240, 90, 90, 0.35); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 750; }
+.cx-mode.is-live { color: var(--green); background: var(--green-soft); border-color: rgba(63, 191, 127, 0.35); }
+.cx-mode.is-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(63, 191, 127, 0.25); }
+.cx-mode.is-replay { color: var(--race-soft-text); }
+.cx-next { color: var(--race-soft-text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+.cx-body { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+
+.cx-caption { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; min-height: 78px; justify-content: center; }
+.cx-cap-kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--race-dim); }
+.cx-cap-title { display: inline-flex; align-items: center; justify-content: center; gap: 10px; max-width: 100%; font-size: var(--cx-title); line-height: 1.15; color: var(--text-strong); overflow-wrap: anywhere; }
+.cx-cap-title .swatch { width: 0.42em; height: 0.42em; box-shadow: 0 0 0 3px color-mix(in srgb, var(--team-color, var(--accent)) 25%, transparent); }
+.cx-cap-sub { color: var(--race-soft-text); font-size: 15px; }
+.cx-odds-mini { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 0; font-size: 14px; font-weight: 650; color: var(--race-dim); }
+.cx-odds-mini li + li::before { content: "·"; margin: 0 8px; color: var(--race-dim); }
+.cx-odds-mini .is-rare { color: var(--blue); }
+.cx-odds-mini .is-legendaire { color: var(--accent); }
+.cx-cap-note { font-size: 13.5px; color: var(--race-dim); max-width: 640px; }
+.cx-cap-note.is-gold { color: var(--accent); font-weight: 700; }
+.cx-cap-status { min-height: 20px; font-size: 14px; font-weight: 700; color: var(--accent); }
+
+/* Le sol : la caisse, puis le tapis, au même endroit */
+.cx-floor { position: relative; height: var(--cx-floor-h); flex: 0 0 auto; margin-block: auto; }
+.cx-stage:not([data-state="idle"]):not([data-state="intro"]) .cx-crate { visibility: hidden; }
+
+/* --------------------------------------------------------------------------
+   La caisse (SVG)
+   -------------------------------------------------------------------------- */
+.cx-crate { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 1; }
+.cx-crate svg { height: var(--cx-crate-h); width: auto; max-width: 100%; overflow: visible; }
+.cx-crate .cx-leak { opacity: 0; transition: opacity 0.5s; }
+.cx-crate .cx-lid { transform-box: fill-box; transform-origin: 0% 100%; }
+.cx-crate .cx-ribbon { fill: var(--team-color, var(--accent)); }
+.cx-crate .cx-ribbon-shade { fill: rgba(0, 0, 0, 0.22); }
+.cx-crate .cx-bow-gold { fill: var(--accent); }
+
+.cx-stage[data-state="idle"] .cx-crate svg { animation: cx-float 2.6s ease-in-out infinite; }
+.cx-stage[data-intro="arrive"] .cx-crate svg { animation: cx-arrive 0.4s var(--ease) both; }
+.cx-stage[data-intro="shake1"] .cx-crate svg { animation: cx-shake-1 0.14s linear infinite; }
+.cx-stage[data-intro="shake2"] .cx-crate svg { animation: cx-shake-2 0.1s linear infinite; }
+.cx-stage[data-intro="shake3"] .cx-crate svg { animation: cx-shake-3 0.07s linear infinite; }
+.cx-stage[data-intro="shake2"] .cx-leak, .cx-stage[data-intro="shake3"] .cx-leak { opacity: 0.85; }
+.cx-stage[data-intro="burst"] .cx-lid { animation: cx-lid 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.cx-stage[data-intro="burst"] .cx-crate svg { animation: cx-vanish 0.25s ease-in both; }
+.cx-stage[data-intro="burst"] .cx-leak { opacity: 1; }
+
+@keyframes cx-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes cx-arrive { from { transform: translateX(-38%) rotate(-4deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cx-shake-1 { 0%, 100% { transform: translate(0, 0) rotate(0); } 25% { transform: translate(-1.5px, 0) rotate(-0.6deg); } 75% { transform: translate(1.5px, -1px) rotate(0.6deg); } }
+@keyframes cx-shake-2 { 0%, 100% { transform: translate(0, 0) rotate(0); } 25% { transform: translate(-3px, -1px) rotate(-1.5deg); } 75% { transform: translate(3px, -2px) rotate(1.5deg); } }
+@keyframes cx-shake-3 { 0%, 100% { transform: translate(0, -2px) rotate(0) scale(1.02); } 25% { transform: translate(-5px, -3px) rotate(-3deg) scale(1.03); } 75% { transform: translate(5px, -4px) rotate(3deg) scale(1.03); } }
+@keyframes cx-lid { to { transform: translate(-30px, -110px) rotate(-28deg); opacity: 0; } }
+@keyframes cx-vanish { to { transform: scale(0.82); opacity: 0; } }
+
+/* --------------------------------------------------------------------------
+   Le tapis (rouleau horizontal) et le portique (repère central)
+   -------------------------------------------------------------------------- */
+.cx-window {
+  position: absolute; inset: 0; overflow: hidden; contain: paint; border-radius: 14px;
+  background: var(--race-map-bg, var(--surface-2));
+  box-shadow: inset 0 0 0 1px var(--border-strong), inset 0 14px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0; transition: opacity 0.25s;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+}
+/* Les rails du tapis à bagages (fixes) */
+.cx-window::before, .cx-window::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 2px; z-index: 1;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 14px, transparent 14px 22px);
+}
+.cx-window::before { top: calc(50% - var(--cx-tile-h) / 2 - 12px); }
+.cx-window::after { top: calc(50% + var(--cx-tile-h) / 2 + 10px); }
+.cx-stage[data-intro="burst"] .cx-window,
+.cx-stage[data-state="roll"] .cx-window,
+.cx-stage[data-state="settle"] .cx-window,
+.cx-stage[data-state="reveal"] .cx-window { opacity: 1; }
+
+.cx-track { position: absolute; left: 0; top: calc(50% - var(--cx-tile-h) / 2); display: flex; gap: var(--cx-gap); transform: translate3d(0, 0, 0); }
+
+.cx-marker {
+  position: absolute; left: 50%; top: 6px; bottom: 6px; width: 3px; margin-left: -1.5px; z-index: 3;
+  background: var(--accent); border-radius: 2px; pointer-events: none;
+  box-shadow: 0 0 10px rgba(229, 182, 77, 0.75);
+}
+.cx-marker::before, .cx-marker::after {
+  content: ""; position: absolute; left: 50%; width: 0; height: 0; margin-left: -11px;
+  border-left: 11px solid transparent; border-right: 11px solid transparent;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}
+.cx-marker::before { top: -6px; border-top: 16px solid var(--accent); }
+.cx-marker::after { bottom: -6px; border-bottom: 16px solid var(--accent); }
+.cx-stage[data-rarity="rare"][data-state="reveal"] .cx-marker { background: var(--blue); box-shadow: 0 0 14px rgba(90, 160, 255, 0.85); }
+/* À l'arrêt, le marqueur s'estompe : le nom de la fiche gagnante se lit sans trait par-dessus */
+.cx-marker { transition: opacity 0.3s; }
+.cx-stage[data-state="reveal"] .cx-marker { opacity: 0.3; }
+
+.cx-flash { position: absolute; inset: 0; z-index: 4; pointer-events: none; opacity: 0;
+  background: radial-gradient(closest-side, rgba(255, 244, 214, 0.95), rgba(229, 182, 77, 0.35) 55%, transparent); }
+.cx-stage[data-intro="burst"] .cx-flash { animation: cx-flash 0.45s ease-out both; }
+@keyframes cx-flash { 0% { opacity: 0; } 35% { opacity: 1; } 100% { opacity: 0; } }
+
+/* --------------------------------------------------------------------------
+   Les tuiles : une fiche du catalogue en miniature
+   -------------------------------------------------------------------------- */
+.cx-tile {
+  --cx-rar: #8b93a7; --cx-band: var(--cx-rar);
+  position: relative; flex: 0 0 var(--cx-tile-w); width: var(--cx-tile-w); height: var(--cx-tile-h); overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 16px 10px 12px; border-radius: 12px; text-align: center;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cx-rar) 22%, var(--surface-2)), var(--surface) 78%);
+  border: 1px solid color-mix(in srgb, var(--cx-rar) 55%, transparent);
+}
+.cx-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 6px; background: var(--cx-band); }
+.cx-tile.is-rare { --cx-rar: var(--blue); }
+.cx-tile.is-legendaire {
+  --cx-rar: var(--accent); --cx-band: var(--cx-legend);
+  border-color: rgba(229, 182, 77, 0.85);
+  box-shadow: inset 0 0 26px rgba(229, 182, 77, 0.28);
+}
+.cx-tile-emoji { font-size: calc(var(--cx-tile-w) * 0.3); line-height: 1; }
+.cx-tile-name {
+  font-size: var(--cx-tile-name); font-weight: 650; line-height: 1.2; color: var(--text-strong);
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.cx-tile-rarity { font-size: 11px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cx-rar); }
+.cx-tile.is-legendaire .cx-tile-name { color: #f6d98a; }
+.cx-tile.is-legendaire .cx-tile-rarity::before { content: "★ "; content: "★ " / ""; }
+.cx-tile.is-winner {
+  transform: scale(1.07); z-index: 2; transition: transform 0.3s var(--ease), box-shadow 0.3s;
+  box-shadow: 0 0 0 2px var(--cx-rar), 0 0 28px color-mix(in srgb, var(--cx-rar) 60%, transparent);
+}
+
+/* --------------------------------------------------------------------------
+   La révélation
+   -------------------------------------------------------------------------- */
+.cx-reveal {
+  position: absolute; inset: 0; z-index: 5; overflow: hidden; border-radius: 14px;
+  display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 540px); justify-content: center; align-items: center; gap: 28px 56px;
+  padding: 18px 26px; background: rgba(11, 14, 20, 0.82);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  animation: cx-fade 0.3s ease-out both;
+}
+.cx-reveal.is-quick { animation-duration: 0.2s; }
+.cx-reveal[hidden] { display: none; }
+@keyframes cx-fade { from { opacity: 0; } }
+.cx-verdict-col { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.cx-verdict { margin: 0; font-size: var(--cx-prize-name); line-height: 1.2; color: var(--text); overflow-wrap: anywhere; }
+.cx-verdict strong { color: var(--text-strong); }
+.cx-guarantee { margin: 0; color: var(--accent); font-weight: 700; font-size: 15px; }
+.cx-verdict-sub { margin: 0; color: var(--race-soft-text); font-size: 15px; }
+
+/* Le tampon de rareté (coup de tampon) */
+.cx-stamp {
+  --cx-rar: #8b93a7;
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
+  border: 3px double var(--cx-rar); border-radius: 8px; color: var(--cx-rar);
+  font-size: 18px; font-weight: 850; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap;
+  transform: rotate(-6deg); animation: cx-stamp 0.4s cubic-bezier(0.3, 1.6, 0.5, 1) 0.25s both;
+}
+.cx-stamp.is-rare { --cx-rar: var(--blue); background: var(--blue-soft); }
+.cx-stamp.is-legendaire { --cx-rar: var(--accent); font-size: 21px; background: var(--accent-soft); box-shadow: 0 0 24px rgba(229, 182, 77, 0.35); }
+@keyframes cx-stamp { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } to { transform: rotate(-6deg) scale(1); opacity: 1; } }
+
+/* Le gain : la fiche en bref (la fiche complète : « Lire la fiche ») */
+.cx-prize {
+  --cx-rar: #8b93a7; --cx-band: var(--cx-rar);
+  position: relative; z-index: 1; overflow: hidden; min-width: 0;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  padding: 22px 22px 18px; border-radius: 16px; background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--cx-rar) 60%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  animation: cx-flip 0.55s var(--ease) both;
+}
+.cx-prize::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 6px; background: var(--cx-band); }
+.cx-prize.is-rare { --cx-rar: var(--blue); }
+.cx-prize.is-legendaire {
+  --cx-rar: var(--accent); --cx-band: var(--cx-legend);
+  border-color: rgba(229, 182, 77, 0.85);
+  background: radial-gradient(130% 55% at 50% 0%, rgba(229, 182, 77, 0.17), transparent 70%), var(--surface);
+  box-shadow: 0 0 0 1px rgba(229, 182, 77, 0.35), 0 0 34px rgba(229, 182, 77, 0.28);
+}
+@keyframes cx-flip { from { transform: perspective(900px) rotateY(80deg) scale(0.9); opacity: 0; } to { transform: none; opacity: 1; } }
+.cx-prize-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.cx-prize-emoji { font-size: calc(var(--cx-prize-name) * 1.6); line-height: 1; flex: 0 0 auto; }
+.cx-prize-id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cx-prize-name { font-size: var(--cx-prize-name); line-height: 1.15; color: var(--text-strong); overflow-wrap: anywhere; }
+.cx-prize.is-legendaire .cx-prize-name { color: #f6d98a; }
+.cx-prize-tagline { font-style: italic; color: var(--race-soft-text); font-size: 14.5px; }
+.cx-prize-effect { margin: 0; color: var(--text); font-size: var(--cx-effect); line-height: 1.45; }
+
+/* Rare : halo bleu ; légendaire : cadre or, rayons qui tournent, éclats */
+.cx-stage[data-state="reveal"][data-rarity="legendaire"] {
+  border-color: rgba(229, 182, 77, 0.8);
+  box-shadow: 0 0 0 1px rgba(229, 182, 77, 0.35), 0 0 40px rgba(229, 182, 77, 0.22);
+}
+.cx-rays {
+  position: absolute; z-index: 0; pointer-events: none; left: 70%; top: 50%;
+  width: 760px; height: 760px; margin: -380px 0 0 -380px;
+  background: repeating-conic-gradient(from 0deg, rgba(229, 182, 77, 0.16) 0deg 9deg, transparent 9deg 22deg);
+  -webkit-mask-image: radial-gradient(closest-side, #000 30%, transparent);
+  mask-image: radial-gradient(closest-side, #000 30%, transparent);
+  animation: cx-spin 24s linear infinite;
+}
+@keyframes cx-spin { to { transform: rotate(360deg); } }
+.cx-spark {
+  position: absolute; width: 7px; height: 7px; border-radius: 2px; z-index: 6; pointer-events: none;
+  background: #ffe7a3; box-shadow: 0 0 8px rgba(229, 182, 77, 0.9);
+  animation: cx-spark 1.25s cubic-bezier(0.15, 0.7, 0.3, 1) both;
+}
+@keyframes cx-spark { from { transform: translate(-50%, -50%) scale(0.4); opacity: 1; } to { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(220deg) scale(1); opacity: 0; } }
+
+.cx-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; position: relative; z-index: 7; }
+.cx-actions:empty { display: none; }
+.cx-actions .help { margin: 0; font-size: 14px; }
+
+/* Scène étroite (démo à côté des chances, portable) : le verdict en bandeau au-dessus du gain */
+/* Scène moyenne (démo de l'accueil, 1366 px) : la fiche prend plus de place que le verdict */
+@container cx-stage (max-width: 1100px) {
+  .cx-reveal { grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr); gap: 24px 32px; }
+  .cx-verdict { font-size: min(var(--cx-prize-name), 26px); }
+}
+@container cx-stage (max-width: 860px) {
+  .cx-reveal { grid-template-columns: minmax(0, 1fr); align-content: center; align-items: start; gap: 14px; padding: 14px 18px; }
+  .cx-verdict-col { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  .cx-verdict { font-size: 20px; }
+  .cx-stamp { font-size: 15px; padding: 4px 10px; }
+  .cx-stamp.is-legendaire { font-size: 17px; }
+  .cx-verdict-sub, .cx-guarantee { flex-basis: 100%; font-size: 14px; }
+  .cx-prize { padding: 18px 18px 14px; gap: 8px; }
+  .cx-prize-emoji { font-size: 40px; }
+  .cx-prize-name { font-size: 24px; }
+  .cx-rays { left: 50%; }
+}
+
+/* --------------------------------------------------------------------------
+   Tailles : téléphone, standard, grand écran (projecteur), écran bas
+   -------------------------------------------------------------------------- */
+@media (min-width: 1600px) {
+  .cx-stage {
+    --cx-tile-w: 180px; --cx-tile-h: 228px; --cx-gap: 12px; --cx-floor-h: 290px; --cx-crate-h: 250px; --cx-stage-h: 640px;
+    --cx-title: 40px; --cx-tile-name: 18px; --cx-prize-name: 34px; --cx-effect: 18px;
+  }
+  .cx-tile-rarity { font-size: 13px; }
+  .cx-cap-kicker { font-size: 14px; }
+  .cx-cap-sub { font-size: 17px; }
+  .cx-odds-mini { font-size: 16px; }
+  .cx-stamp { font-size: 21px; }
+  .cx-stamp.is-legendaire { font-size: 25px; }
+  .cx-verdict-sub, .cx-guarantee { font-size: 17px; }
+  .cx-prize-tagline { font-size: 16px; }
+}
+@media (max-height: 620px) and (min-width: 641px) {
+  .cx-stage { --cx-stage-h: 460px; --cx-floor-h: 200px; --cx-tile-h: 160px; --cx-tile-w: 128px; --cx-crate-h: 170px; }
+}
+/* Téléphones : tuiles compactes, révélation SOUS le tapis (la scène s'allonge) */
+@media (max-width: 640px) {
+  .cx-stage {
+    --cx-tile-w: 96px; --cx-tile-h: 124px; --cx-gap: 8px; --cx-floor-h: 168px; --cx-crate-h: 140px; --cx-stage-h: 0px;
+    --cx-title: 22px; --cx-tile-name: 12px; --cx-prize-name: 22px; --cx-effect: 15px;
+    padding: 12px 12px 14px; border-radius: 16px;
+  }
+  .cx-caption { min-height: 64px; }
+  .cx-cap-sub { font-size: 14px; }
+  .cx-odds-mini { font-size: 13px; }
+  .cx-tile { padding: 12px 6px 8px; gap: 5px; border-radius: 10px; }
+  .cx-tile-rarity { font-size: 11px; letter-spacing: 0; }
+  .cx-tile.is-legendaire .cx-tile-rarity::before { content: none; }
+  .cx-marker::before, .cx-marker::after { margin-left: -8px; border-left-width: 8px; border-right-width: 8px; }
+  .cx-marker::before { border-top-width: 12px; }
+  .cx-marker::after { border-bottom-width: 12px; }
+  .cx-reveal {
+    position: static; display: flex; flex-direction: column; align-items: stretch; gap: 12px;
+    padding: 2px 0 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 0;
+  }
+  .cx-verdict-col { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; text-align: center; gap: 6px 12px; }
+  .cx-verdict { font-size: 18px; }
+  .cx-stamp { font-size: 14px; padding: 4px 10px; }
+  .cx-stamp.is-legendaire { font-size: 15px; }
+  .cx-verdict-sub, .cx-guarantee { flex-basis: 100%; font-size: 14px; }
+  .cx-prize { padding: 16px 16px 14px; }
+  .cx-prize-emoji { font-size: 36px; }
+  .cx-rays { width: 520px; height: 520px; margin: -260px 0 0 -260px; }
+  .cx-sound-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .cx-actions .btn-lg { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cx-crate svg, .cx-lid, .cx-flash, .cx-rays, .cx-spark, .cx-prize, .cx-stamp, .cx-marker, .cx-tile, .cx-reveal,
+  .cx-stage[data-state] .cx-crate svg, .cx-stage[data-intro] .cx-lid { animation: none !important; transition: none !important; }
+  .cx-spark { display: none; }
+  .cx-window, .cx-crate .cx-leak, .cx-stage { transition: none; }
+  .cx-chip.is-pending::after { animation: none !important; display: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Chances : sortes de caisses, barres par rareté (démo et page /caisse)
+   -------------------------------------------------------------------------- */
+.cx-kinds { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.cx-kind { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+.cx-kind-emoji { font-size: 26px; line-height: 1; grid-row: span 3; align-self: start; }
+.cx-kind-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cx-kind-text strong { color: var(--text-strong); font-size: 15.5px; }
+.cx-kind-who { color: var(--race-dim); font-size: 13.5px; }
+.cx-odds-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-3); gap: 2px; }
+.cx-odds-bar > span { flex: 0 0 calc(var(--pct) * 1%); min-width: 0; background: var(--muted); }
+.cx-odds-bar > .is-rare { background: var(--blue); }
+.cx-odds-bar > .is-legendaire { background: var(--cx-legend, var(--accent)); background: linear-gradient(90deg, #a87a22, var(--accent) 40%, #fff1c2); }
+.cx-odds-text { font-size: 13.5px; color: var(--race-soft-text); font-variant-numeric: tabular-nums; }
+
+/* --------------------------------------------------------------------------
+   La démo de la section malus (accueil « race », /regles)
+   -------------------------------------------------------------------------- */
+.cx-demo { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr); gap: 24px; align-items: stretch; min-width: 0; }
+.cx-demo-stage { min-width: 0; display: flex; flex-direction: column; }
+.cx-demo-stage > .cx-stage { flex: 1 1 auto; }
+.cx-demo-side {
+  display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 20px;
+  border-radius: 18px; background: var(--surface); border: 1px solid var(--border);
+}
+.cx-demo-title { margin: 0; font-size: 22px; color: var(--text-strong); }
+.cx-demo-side > p { margin: 0; color: var(--race-soft-text); }
+.cx-demo-side .help { margin-top: auto; font-size: 13.5px; }
+@media (max-width: 1099px) { .cx-demo { grid-template-columns: minmax(0, 1fr); } }
+.is-present .cx-demo .cx-stage { --cx-stage-h: min(600px, calc(100vh - var(--nav-h) - var(--pe-toc-h, 60px) - 48px)); }
+.is-present .cx-demo-side { max-height: min(600px, calc(100vh - var(--nav-h) - var(--pe-toc-h, 60px) - 48px)); }
+@media (min-width: 1600px) {
+  .is-present .cx-demo .cx-stage { --cx-stage-h: min(640px, calc(100vh - var(--nav-h) - var(--pe-toc-h, 60px) - 48px)); }
+  .is-present .cx-demo-side { max-height: min(640px, calc(100vh - var(--nav-h) - var(--pe-toc-h, 60px) - 48px)); }
+  .cx-demo-title { font-size: 26px; }
+  .cx-demo-side > p, .cx-kind-text strong { font-size: 17px; }
+  .cx-kind-who, .cx-odds-text { font-size: 15px; }
+}
+@media (max-width: 640px) { .is-present .cx-demo .cx-stage { --cx-stage-h: 0px; } .is-present .cx-demo-side { max-height: none; } }
+
+/* --------------------------------------------------------------------------
+   La page /caisse
+   -------------------------------------------------------------------------- */
+.cx-page { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.cx-page .page-head { margin-bottom: 0; }
+.cx-page #cx-status .chip { font-size: 13px; padding: 4px 12px; vertical-align: middle; }
+.cx-page .cx-stage { --cx-stage-h: clamp(440px, calc(100vh - var(--nav-h) - 280px), 680px); }
+@supports (height: 100dvh) {
+  .cx-page .cx-stage { --cx-stage-h: clamp(440px, calc(100dvh - var(--nav-h) - 280px), 680px); }
+}
+.cx-grid {
+  display: grid; gap: 16px; min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "round" "hands" "odds" "log";
+}
+.cx-round-card { grid-area: round; }
+.cx-hands-card { grid-area: hands; }
+.cx-odds-card { grid-area: odds; }
+.cx-log-card { grid-area: log; }
+.cx-grid .card { min-width: 0; }
+/* Deux colonnes indépendantes en grand écran (l'ouverture et le journal ; les mains et les chances),
+   une seule colonne sinon : les colonnes s'effacent et les cartes suivent l'ordre des zones. */
+.cx-col { display: contents; }
+@media (min-width: 1100px) {
+  .cx-grid { grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); grid-template-areas: none; align-items: start; }
+  .cx-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+}
+
+/* L'ouverture : la tournée de l'étape */
+.cx-round-title { margin: 0 0 12px; font-size: 18px; color: var(--text-strong); }
+.cx-round-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.cx-round-item {
+  display: grid; grid-template-columns: 26px auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border);
+}
+.cx-round-item.is-current { border-color: rgba(229, 182, 77, 0.55); background: var(--accent-soft); }
+.cx-round-num { color: var(--race-dim); font-size: 13px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.cx-round-kind { font-size: 18px; line-height: 1; }
+.cx-round-team { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-strong); font-weight: 600; overflow-wrap: anywhere; }
+.cx-round-res { justify-self: end; text-align: right; font-size: 14px; }
+.cx-round-res.is-rare { color: var(--blue); }
+.cx-round-res.is-legendaire { color: var(--accent); font-weight: 700; }
+.cx-round-res.is-commune { color: var(--text); }
+.cx-round-res.is-pending { color: var(--accent); }
+
+/* Les mains (publiques) */
+.cx-hands { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.cx-hand { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--team-color, var(--accent)); }
+.cx-hand-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cx-hand-head .swatch { align-self: center; }
+.cx-hand-name { color: var(--text-strong); font-weight: 700; }
+.cx-hand-members { color: var(--race-dim); font-size: 13px; }
+.cx-hand-count { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--race-soft-text); font-variant-numeric: tabular-nums; }
+.cx-hand.is-over .cx-hand-count { color: var(--red); }
+.cx-hand-cards { display: flex; flex-wrap: wrap; gap: 6px; }
+.cx-hand-past { margin: 0; font-size: 13px; color: var(--race-dim); }
+.cx-hand-past .cx-past-item { color: var(--race-soft-text); }
+.cx-over { align-self: flex-start; display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: #ff8a8a; background: var(--red-soft); border: 1px solid rgba(240, 90, 90, 0.35); }
+.cx-chip-wrap { display: inline-flex; align-items: stretch; max-width: 100%; }
+.cx-chip {
+  --cx-rar: #8b93a7;
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px;
+  padding: 4px 11px; border-radius: 999px; font: inherit; font-size: 13.5px; font-weight: 600;
+  color: var(--text); background: color-mix(in srgb, var(--cx-rar) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--cx-rar) 50%, transparent); cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+button.cx-chip:hover { border-color: var(--cx-rar); }
+.cx-chip.is-rare { --cx-rar: var(--blue); }
+.cx-chip.is-legendaire { --cx-rar: var(--accent); color: #f6d98a; box-shadow: 0 0 14px rgba(229, 182, 77, 0.25); }
+.cx-chip.is-empty { cursor: default; color: var(--race-dim); background: transparent; border-style: dashed; border-color: var(--border-strong); }
+.cx-chip.is-pending { position: relative; cursor: default; color: var(--accent); --cx-rar: var(--accent); }
+.cx-chip.is-pending::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 236, 184, 0.25) 50%, transparent 70%);
+  background-size: 250% 100%; animation: cx-shine 1.4s linear infinite;
+}
+@keyframes cx-shine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.cx-chip-wrap .cx-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.cx-chip-x {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 32px; padding: 0 8px;
+  border-radius: 0 999px 999px 0; border: 1px solid var(--border-strong); border-left: 0;
+  background: var(--surface-3); color: var(--race-soft-text); font: inherit; font-size: 14px; cursor: pointer;
+}
+.cx-chip-x:hover { color: var(--text-strong); }
+.cx-link { padding: 0; border: 0; background: none; font: inherit; color: var(--race-soft-text); text-decoration: underline dotted; cursor: pointer; }
+.cx-link:hover { color: var(--text-strong); }
+
+/* Les chances (page) */
+.cx-legendary-count { margin: 14px 0 0; color: var(--race-soft-text); font-size: 14px; }
+.cx-legendary-count strong { color: var(--accent); }
+.cx-contents { margin-top: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); }
+.cx-contents > summary { padding: 10px 14px; cursor: pointer; color: var(--text-strong); font-weight: 600; font-size: 14px; }
+.cx-contents-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; padding: 4px 12px 12px; }
+.cx-tile.is-mini { --cx-tile-w: auto; width: auto; height: auto; flex: none; gap: 4px; padding: 12px 6px 8px; border-radius: 10px; }
+.cx-tile.is-mini .cx-tile-emoji { font-size: 24px; }
+.cx-tile.is-mini .cx-tile-name { font-size: 12px; }
+.cx-tile.is-mini .cx-tile-pct { font-size: 14px; font-weight: 800; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.cx-contents .help { margin: 0; padding: 0 14px 12px; }
+.cx-odds-card > .help { margin: 12px 0 0; }
+
+/* Le journal */
+.cx-log { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.cx-log-item {
+  --cx-rar: var(--border-strong);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--cx-rar);
+}
+.cx-log-item.is-rare { --cx-rar: var(--blue); }
+.cx-log-item.is-legendaire { --cx-rar: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface-2)); }
+.cx-log-item time { color: var(--race-dim); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 4.6em; }
+.cx-log-team { display: inline-flex; align-items: center; gap: 6px; color: var(--text-strong); font-weight: 600; }
+.cx-log-card { color: var(--text); }
+.cx-log-rarity { font-size: 12px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--race-dim); }
+.cx-log-item.is-rare .cx-log-rarity { color: var(--blue); }
+.cx-log-item.is-legendaire .cx-log-rarity { color: var(--accent); }
+.cx-log-item .btn { margin-left: auto; }
+.cx-log-more { align-self: flex-start; margin-top: 6px; }
+
+/* Espace organisateur */
+.cx-org { margin-top: 4px; }
+.cx-org-body { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
+.cx-org-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cx-org-head h2 { margin: 0; font-size: 18px; }
+.cx-gate { display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+.cx-org-stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.cx-org-stage { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); min-width: 0; }
+.cx-org-stage.is-ready { border-color: rgba(229, 182, 77, 0.45); }
+.cx-org-stage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cx-org-stage-head h3 { margin: 0; font-size: 16px; }
+.cx-proposal { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.cx-proposal li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.cx-prop-emoji { text-align: center; }
+.cx-proposal li { padding: 5px 0; border-top: 1px solid var(--border); }
+.cx-proposal li:first-child { border-top: 0; }
+.cx-prop-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cx-prop-main strong { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.cx-prop-main .muted { font-size: 12.5px; }
+.cx-prop-note { font-size: 12.5px; color: var(--accent); }
+.cx-proposal .cx-prop-state { color: var(--race-dim); font-size: 12.5px; white-space: nowrap; justify-self: end; }
+.cx-proposal .cx-prop-state.is-open { color: var(--green); }
+.cx-proposal .cx-prop-state.is-todo { color: var(--accent); font-weight: 600; }
+.cx-org-actions { display: flex; flex-direction: column; gap: 8px; }
+.cx-org-actions:empty { display: none; }
+.cx-org-actions .help { margin: 0; }
+.cx-org-ok { margin: 0; font-size: 13.5px; color: var(--green); }
+.cx-org-fix summary { cursor: pointer; font-size: 13.5px; color: var(--race-soft-text); }
+.cx-org-fix[open] summary { margin-bottom: 10px; }
+.cx-confirm-list { margin: 10px 0 0; padding: 0 0 0 18px; color: var(--text); font-size: 14px; display: flex; flex-direction: column; gap: 3px; }
+.cx-org-stage fieldset { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.cx-org-stage legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+.cx-org-stage fieldset label { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.cx-org-stage select { max-width: 100%; }
+.cx-warnings { margin: 0; padding: 0 0 0 18px; color: var(--accent); font-size: 13px; }
+.cx-org-stage .btn-row { margin-top: 2px; }
+.cx-manage { display: flex; flex-direction: column; gap: 12px; }
+.cx-manage .field select { width: 100%; }
+
+/* Téléphone : « Une caisse s'ouvre : voir ↑ » quand la scène est hors écran */
+.cx-jump {
+  position: fixed; left: 50%; bottom: 16px; z-index: 60; transform: translateX(-50%);
+  max-width: calc(100vw - 32px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+@media (min-width: 641px) { .cx-jump { display: none !important; } }
+
+/* Mode projecteur (touche P, ?presentation=1) */
+body.is-present[data-page="caisse"] .cx-head .section-label,
+body.is-present[data-page="caisse"] #cx-sub,
+body.is-present[data-page="caisse"] .cx-org { display: none; }
+body.is-present[data-page="caisse"] .cx-head .page-title { font-size: 28px; }
+body.is-present[data-page="caisse"] .cx-page { gap: 14px; }
+body.is-present[data-page="caisse"] .cx-page .cx-stage { --cx-stage-h: calc(100vh - var(--nav-h) - 96px); }
+body.is-present[data-page="caisse"] .live-strip { display: none !important; }
+@media (min-width: 1600px) { body[data-page="caisse"] { --maxw: 1520px; } }
+/* Projeté en grand (1920×1080) : la caisse et le tapis prennent la place libérée */
+@media (min-width: 1600px) and (min-height: 900px) {
+  body.is-present[data-page="caisse"] .cx-page .cx-stage {
+    --cx-crate-h: 300px; --cx-floor-h: 330px; --cx-tile-w: 196px; --cx-tile-h: 252px;
+    --cx-title: 46px; --cx-prize-name: clamp(38px, 2.4vw, 48px); --cx-effect: clamp(21px, 1.25vw, 25px);
+  }
+  body.is-present[data-page="caisse"] .cx-reveal { grid-template-columns: minmax(0, 520px) minmax(0, min(52vw, 900px)); gap: 28px 64px; }
+  body.is-present[data-page="caisse"] .cx-prize { padding: 30px 32px 26px; gap: 14px; }
+  body.is-present[data-page="caisse"] .cx-prize-tagline { font-size: 20px; }
+  body.is-present[data-page="caisse"] .cx-verdict-sub,
+  body.is-present[data-page="caisse"] .cx-guarantee { font-size: 20px; }
+  body.is-present[data-page="caisse"] .cx-cap-sub { font-size: 20px; }
+  body.is-present[data-page="caisse"] .cx-cap-note { font-size: 17px; max-width: 860px; }
+  body.is-present[data-page="caisse"] .cx-stage .btn-ghost, body.is-present[data-page="caisse"] .cx-reveal .btn { font-size: 16px; }
+}
+
+@media (max-width: 640px) {
+  .cx-page .cx-stage { --cx-stage-h: 0px; }
+  body.is-present[data-page="caisse"] .cx-page .cx-stage { --cx-stage-h: 0px; }
+  .cx-round-item { grid-template-columns: 20px auto minmax(0, 1fr); }
+  .cx-round-res { grid-column: 2 / -1; justify-self: start; text-align: left; }
+  .cx-log-item .btn { margin-left: 0; }
+}

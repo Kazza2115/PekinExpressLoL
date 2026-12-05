@@ -13,7 +13,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Navigation : 8 liens (Règles et Roue en plus) qui tiennent à 1366 px
+   Navigation : 9 liens (Règles, Roue et Caisse en plus), tous visibles à toutes les largeurs
    -------------------------------------------------------------------------- */
 @media (max-width: 1440px) {
   .nav-inner { gap: 10px; }
@@ -25,12 +25,18 @@
   .pill-online .pill-online-text { display: none; }
   .pill-online::after { content: attr(data-count); font-size: 12px; }
 }
-@media (min-width: 721px) and (max-width: 1000px) {
-  /* Tablettes : le logo seul et des pastilles compactes, pour garder les 8 liens visibles */
+@media (min-width: 721px) and (max-width: 1100px) {
+  /* Tablettes et petits portables : le logo seul et des pastilles compactes, pour garder les 9 liens visibles */
   .brand-name { display: none; }
   .pill-live { padding: 4px 8px; }
   .pill-live .pill-live-text { display: none; }
   .pill-live.is-live::after { content: attr(data-count); font-size: 12px; }
+}
+@media (min-width: 721px) and (max-width: 880px) {
+  /* Trop étroit pour une rangée : deux rangées comme sur mobile (marque et pastilles, puis les liens) */
+  .nav-inner { flex-wrap: wrap; row-gap: 2px; min-height: 0; padding-top: 8px; padding-bottom: 6px; }
+  .nav-links { order: 3; flex: 1 0 100%; margin: 0 -4px; }
+  .brand-name { display: inline; }
 }
 @media (max-width: 720px) {
   /* Mêmes réglages que app.css sur mobile (la règle ci-dessus ne doit pas les écraser) */

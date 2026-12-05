@@ -133,6 +133,24 @@ Admin (`require_admin`) :
   `monument_key`, `monument_params`), `POST /api/admin/race/stages` (ajoute une étape),
   `DELETE /api/admin/race/stages/{number}` (renumérote).
 
+Caisses de fiches malus (`app/api/routes_crates.py`, détail au § 11) :
+
+| Méthode | Chemin | Corps | Réponse et codes |
+|---|---|---|---|
+| GET | `/api/crates` | – | vue publique (200), sans mot de passe |
+| GET | `/api/crates/{crate_id}` | – | vue complète d'une caisse ouverte (tapis compris) ; 404 « Caisse introuvable. » si inconnue ou scellée |
+| GET | `/api/admin/crates` | – | vue organisateur (étapes qui distribuent, duos qui ont joué, lanterne rouge et monument proposés, blocages, avertissements) |
+| POST | `/api/admin/crates/prepare` | `{stage_number, last_team_id?, monument_team_ids?}` | `{round, public}` ; 400, 404, 409 |
+| POST | `/api/admin/crates/open` | `{crate_id?}` (caisse attendue) | caisse ouverte, tournée, main, légendaires ; 409 si déjà ouverte ou rien à ouvrir ; 400 hors course |
+| PATCH | `/api/admin/crates/{crate_id}` | `{status: in_hand\|played\|discarded, target_team_id?, played_stage?}` | `{crate, public}` ; 404, 409, 400, 422 |
+| POST | `/api/admin/crates/cancel` | `{stage_number}` | `{stage_number, dropped, public}` ; 409 |
+
+`last_team_id` absent : la lanterne rouge du site ; présent et `null` : pas de lanterne rouge.
+`monument_team_ids` absent : les conquérants du site. Événements : `crates_ready` `{stage_number,
+city, total, added, next}`, `crate_opened` (la réponse de l'ouverture, tapis compris),
+`crate_updated` `{id, team_id, status}`, `crates_cancelled` `{stage_number, dropped}` ; la
+réinitialisation passe par `challenge_reset`.
+
 ## 7. Intégration aux stats existantes (format `race`)
 
 `app.api.leaderboard.build_leaderboard` (et `compute_single_player_stats`) : en format `race`,
@@ -159,6 +177,9 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
   (champion, score), +10.
 - **Arrivée d'étape** (à `ends_at + 30 min`, une fois) : podium de l'étape avec points, missions
   réussies, monument (conquérant ou invaincu), classement général, prochaine ville.
+- Caisses : un récapitulatif par tournée (30 s après la dernière ouverture, le temps des animations ;
+  sans mention du rôle),
+  la légendaire mise en avant.
 - L'annonce v1 « c'est parti » n'est pas envoyée en format `race` (le départ de l'étape 1 la
   remplace). Cartes de résultat par partie : inchangées.
 
@@ -212,18 +233,25 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
 - **Roue** (`/roue`) : la roue animée, les duos formés, la révélation ; panneau organisateur
   (saisie des bans/préférences, Démarrer/Tourner/Valider/Annuler) visible avec le mot de passe
   Admin.
+- **Caisse** (`/caisse`) : la caisse Fret Express. Ouverture en direct (tapis animé, organisateur
+  aux commandes comme la roue), caisses de l'étape, mains publiques, chances, journal avec
+  « Revoir ». Démo dans la section malus de l'accueil et de `/regles`.
 - **Admin** : section « Course » (format, barème, points mission/monument, parties par duo et
-  par étape, contrôle des rangs, génération et édition des étapes) ; lien vers `/roue`.
+  par étape, contrôle des rangs, génération et édition des étapes) ; liens vers `/roue` et `/caisse`.
 - **Palmarès** : en format `race`, podium par points, vainqueurs d'étape et monuments conquis.
-- Barre de navigation : « Règles » et « Roue » ajoutés.
+- Barre de navigation : « Règles », « Roue » et « Caisse » ajoutés.
 
 ## 11. Fiches malus (catalogue `app/services/malus.py`)
 
-Un duo gagne des fiches à l'arrivée des étapes (dès l'étape 1, jouées à partir de l'étape 2) et
-les joue sur un **autre** duo avant le départ suivant. Le moteur (main, pioche, riposte, contrôle
-automatique) n'existe pas encore : l'organisateur distribue, annonce et contrôle à la main avec les
-données du site, et publie le classement d'étape corrigé. Le catalogue (textes, règles, `check_rule`
-pour le contrôle exact) est affiché sur l'accueil et `/regles` par `static/js/race-sections.js`.
+Un duo gagne ses fiches en ouvrant des **caisses** à l'arrivée des étapes (toutes sauf la
+dernière ; fiches jouées à partir de l'étape 2) et les joue sur un **autre** duo avant le départ
+suivant. Le site tire les caisses en direct (`app/services/crates.py`, page `/caisse`, tapis animé,
+organisateur aux commandes comme pour la roue) et tient les mains, qui sont publiques. Le moteur des
+effets (riposte, contrôle automatique) n'existe pas encore : l'organisateur annonce et contrôle les
+fiches jouées avec les données du site, et publie le classement d'étape corrigé, qui désigne aussi
+la lanterne rouge et le conquérant du monument. Le catalogue (textes, règles, `check_rule` pour le
+contrôle exact, chances des caisses) est affiché sur l'accueil et `/regles` par
+`static/js/race-sections.js`.
 
 Principes : jouer autrement plutôt que jouer moins (une seule fiche retire une partie, aucune ne
 retire de temps de jeu, hors esquive choisie par le duo) ; jamais de sabotage (les 3 coéquipiers sont des inconnus : rôle ou champion
@@ -245,8 +273,61 @@ au duo visé.
 | `retour_a_l_envoyeur` | rare | protection | renvoie un malus commun ou rare au lanceur |
 | `voyage_organise` | **légendaire** | malus | le lanceur choisit le champion d'un joueur visé pour la 1re partie comptée commencée après le départ (3 champions dans l'ordre ; bans et champions des 8 joueurs hors du duo lus dans `Match.raw_json`) |
 
-La légendaire existe en 2 exemplaires pour toute la course, réservés au bas du classement général
-(étapes 2 et 3), se joue en plus du malus de l'étape, ne vise qu'un duo mieux classé et n'est arrêtée
-par aucune protection. Ses cas limites (`LEGENDARY_GUIDE`) sont affichés repliés sous les fiches. Le
-futur moteur devra stocker le joueur visé et la liste ordonnée définitive (rayures et remplaçants
-compris), annoncée 30 min avant le départ.
+La légendaire peut sortir de n'importe quelle caisse, pour n'importe quel duo (une par duo, 3 au
+plus, au moins une par course), se joue en plus du malus de l'étape, avec les mêmes limites qu'un malus
+(jamais sur la cible de son autre malus) et n'est arrêtée par aucune protection. Ses cas limites
+(`LEGENDARY_GUIDE`) sont affichés repliés sous les fiches. Le futur moteur devra stocker le joueur
+visé et la liste ordonnée définitive (rayures et remplaçants compris), annoncée 30 min avant le
+départ.
+
+### Caisses (`app/services/crates.py`, page `/caisse`)
+
+Trois sortes (`malus.CRATE_KINDS`, source unique des chances et des textes) :
+
+| sorte | qui l'ouvre | commune | rare | légendaire |
+|---|---|---|---|---|
+| 📦 caisse de voyage (`voyage`) | chaque duo qui a joué l'étape (au moins une partie comptée) | 70 % | 24 % | 6 % |
+| 🏮 caisse de la revanche (`revanche`) | la lanterne rouge (dernier de l'étape parmi ceux qui ont joué), à la place de sa caisse de voyage | 50 % | 38 % | 12 % |
+| 🏛️ caisse du monument (`monument`) | chaque conquérant du monument, en plus de sa caisse | 0 % | 88 % | 12 % |
+
+Toutes les arrivées distribuent, sauf la dernière. Un duo qui n'a pas joué l'étape ne reçoit rien.
+
+- **Tirage** (côté serveur, `random.SystemRandom`) : la rareté selon les chances de la caisse, puis
+  une fiche au hasard dans cette rareté, chacune avec la même chance. Doublons permis, sauf la
+  légendaire. Sans quota (`games_per_day` à 0), Sac à dos lesté est retiré des caisses, sans
+  changer les chances des raretés. Le tapis (64 tuiles, la gagnante à l'indice 56, arrêt décalé
+  de ±0,38 tuile) est tiré en même temps et figé en base : tous les écrans et « Revoir » montrent
+  le même.
+- **Légendaire** : une par duo (même jouée ou défaussée : la part légendaire de ses caisses
+  suivantes passe aux rares, `rule` = `une_par_duo`) ; 3 au plus sur la course (ensuite sa part
+  passe aux rares partout, `plafond`) ; au moins une par course (si aucune n'est sortie, la toute
+  dernière caisse de la dernière tournée la donne, `garantie`). Aucun contrôle de classement : le
+  1er du général peut la tirer et la jouer.
+- **Tournée** : une fois l'étape définitive, l'organisateur vérifie la lanterne rouge et les
+  conquérants du monument proposés par le site (il peut les corriger d'après son classement
+  d'étape corrigé), puis « Préparer les caisses » : les caisses dues sont scellées dans un ordre
+  d'ouverture tiré au sort. La préparation est idempotente (`due_key`) et se refait après une
+  correction (seules les caisses manquantes sont ajoutées). Une seule tournée à la fois. « Ouvrir
+  la caisse suivante » les ouvre une par une, dans l'ordre (garde contre le double clic et les
+  deux onglets). Une caisse ouverte est acquise : jamais de nouveau tirage. « Annuler » retire les
+  caisses encore scellées de l'étape. Les mains sont publiques ; l'organisateur tient le registre
+  (en main, jouée, défaussée) et les effets se contrôlent à la main. La réinitialisation efface
+  les caisses.
+- **Modèle `MalusCrate`** : `id`, `due_key` (unique, « s2:t5:base » ou « s2:t5:monument »),
+  `stage_number`, `seq` (rang d'ouverture), `team_id` (clé étrangère `team.id`), `kind`
+  (`voyage`|`revanche`|`monument`), `reason` (`played`|`last`|`monument`), `status`
+  (`sealed` → `in_hand` ⇄ `played` ⇄ `discarded`), `number` (n° d'ouverture dans la course,
+  unique), `rarity`, `card_key`, `rule` (`null`|`une_par_duo`|`plafond`|`garantie`), `odds` (JSON,
+  chances appliquées), `reel` (JSON, les clés du tapis), `win_index`, `stop_offset`,
+  `target_team_id`, `played_stage`, `created_at`, `opened_at`, `resolved_at`, `announced_at`.
+- **Ordres de grandeur** (6 duos qui jouent tout, 5 étapes, donc 4 arrivées qui distribuent ;
+  m monuments conquis aux étapes 1 à 4) : 24 caisses de base (20 de voyage, 4 de la revanche),
+  plus m du monument, soit 24 à 28 fiches (environ 4 à 4,7 par duo, pour 4 malus jouables au
+  plus ; l'ancien système en distribuait environ 14). Avec les règles retenues (simulation,
+  300 000 courses) : 1,64 à 1,88 légendaire en moyenne (jamais 0, jamais 4 ; 1 dans 40 à 53 % des
+  courses, 3 dans 17 à 27 %), la garantie sert dans 11 à 19 % des courses, environ 15,9 communes
+  et 6,5 à 10,2 rares. Un duo a 27 à 31 % de chances de tirer la légendaire sur la course, et
+  73 à 78 % des légendaires vont à un duo qui n'est pas lanterne rouge au moment du tirage. La
+  légendaire reste moins probable que chaque rare dans toutes les caisses (caisse de voyage :
+  8,75 % par commune, 8 % par rare, 6 % pour la légendaire ; caisse de la revanche : 12,67 % par
+  rare, 12 % pour la légendaire).

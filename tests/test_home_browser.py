@@ -1,8 +1,8 @@
 """Accueil « race » dans un vrai navigateur (Chromium via Playwright, harnais node) : en mode
-présentation à 1366×768, Page suivante avance d'un arrêt par appui (sections, roue, grille des fiches)
-avec le défilement doux, montre en entier une section plus haute que l'écran, deux appuis rapprochés
-avancent de deux arrêts, la pastille active suit, et « P » tapé dans un champ ne bascule pas le mode
-présentation.
+présentation à 1366×768, Page suivante avance d'un arrêt par appui (sections, roue, caisse de
+démonstration, grille des fiches) avec le défilement doux, montre en entier une section plus haute que
+l'écran, deux appuis rapprochés avancent de deux arrêts, la pastille active suit, et « P » tapé dans
+un champ ne bascule pas le mode présentation.
 
 Lance un vrai serveur (uvicorn, mode démo, base temporaire). Ignoré sans node, Playwright ou Chromium."""
 
@@ -107,7 +107,7 @@ def test_presentation_navigation_in_a_real_browser(race_server: str):
     # Chaque arrêt atteignable est posé à sa place par un appui (en-tête de section, roue, fiches)
     landed = [key for p in presses for key in p["landed"]]
     expected = {s["key"] for s in out["bottom"]["stops"] if s["reachable"]} - {"pe-hero"}
-    assert {"roue .roue-layout", "malus .mc-grid", "arrivee"} <= expected
+    assert {"roue .roue-layout", "malus .cx-demo", "malus .mc-grid", "arrivee"} <= expected
     assert expected <= set(landed), sorted(expected - set(landed))
     # La pastille active suit la section posée (#etape n'a pas de pastille : « La route » reste allumée)
     first = {}

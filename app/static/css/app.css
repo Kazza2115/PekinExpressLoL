@@ -447,6 +447,8 @@ input[type="datetime-local"] { color-scheme: dark; }
 }
 .modal {
   width: 100%; max-width: 440px;
+  /* Jamais plus haute que l'écran : le titre et les boutons restent accessibles (défilement interne) */
+  max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: 16px; box-shadow: var(--shadow); padding: 24px;
   animation: pop 0.25s var(--ease);

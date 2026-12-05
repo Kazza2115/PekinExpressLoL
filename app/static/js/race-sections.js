@@ -96,7 +96,7 @@
   /* Fiches malus du catalogue : rien d'inventé ici, une entrée invalide est ignorée. */
   function malusOf(catalogue) {
     const m = catalogue && catalogue.malus;
-    const empty = { cards: [], rules: {}, labels: {}, rarityOrder: [], kindOrder: [], intro: '', summary: [], blankGame: '', guide: null, legendary: null };
+    const empty = { cards: [], rules: {}, labels: {}, rarityOrder: [], kindOrder: [], intro: '', summary: [], blankGame: '', guide: null, legendary: null, crates: null };
     if (!m || typeof m !== 'object') return empty;
     const labels = m.labels && typeof m.labels === 'object' ? m.labels : {};
     /* Ordre des raretés et des sortes : les listes du catalogue (le JSON intégré par `tojson` a ses
@@ -122,9 +122,20 @@
       .map((r) => ({ title: text(r.title), text: r.text }));
     const guideCard = cards.find((c) => c.key === lg.key) || null;
     const guide = guideRules.length && guideCard ? { card: guideCard, title: text(lg.title) || guideCard.name, rules: guideRules } : null;
+    /* Caisses Fret Express : les sortes valides du catalogue (nom et chances), sinon rien */
+    const cr = m.crates && typeof m.crates === 'object' ? m.crates : null;
+    const crateKinds = (cr && Array.isArray(cr.kinds) ? cr.kinds : [])
+      .filter((k) => k && typeof k === 'object' && text(k.name))
+      .map((k) => ({
+        key: text(k.key), emoji: text(k.emoji), name: k.name, who: text(k.who),
+        odds: (Array.isArray(k.odds) ? k.odds : [])
+          .filter((o) => o && typeof o === 'object' && text(o.rarity))
+          .map((o) => ({ rarity: o.rarity, label: text(o.label), pct: Math.max(0, Math.min(100, Number(o.pct) || 0)) })),
+      }));
+    const crates = crateKinds.length ? { name: text(cr.name), kinds: crateKinds } : null;
     return {
       cards, rules, labels, rarityOrder: order, kindOrder: listOf('kind'), intro: text(m.intro), summary,
-      blankGame: text(m.blank_game), guide, legendary: guideCard,
+      blankGame: text(m.blank_game), guide, legendary: guideCard, crates,
     };
   }
 
@@ -285,7 +296,7 @@
         ${malusCard}
         ${card('mail', 'gold', `${esc(h.same ? h.start : 'Le départ')} · le départ`, 'L’enveloppe s’ouvre', `Le bot annonce l’étape sur Discord : la ville ${h.evening ? 'du soir' : 'du jour'}, sa mission (+${esc(String(p.mission))}) et son monument à conquérir (+${esc(String(p.monument))}).`)}
         ${card('trend', 'green', h.evening ? 'Pendant la soirée' : 'Pendant l’étape', 'Vous jouez, le site compte', 'Parties classées Solo/Duo, toujours à deux dans la même équipe. Le classement de l’étape, la mission et le monument se suivent en direct sur la page <a href="/dashboard">Classement</a>.')}
-        ${card('flag', 'blue', `${esc(h.same ? endLabel : 'La fin')} · l’arrivée`, 'Les points tombent', `Le bot poste le podium de l’étape, les missions réussies, le monument conquis et le classement général (${esc(String(c.delay))} min après l’arrivée, le temps que Riot envoie les derniers résultats). Rendez-vous à l’étape suivante, dans la ville d’après.`)}
+        ${card('flag', 'blue', `${esc(h.same ? endLabel : 'La fin')} · l’arrivée`, 'Les points tombent', `Le bot poste le podium de l’étape, les missions réussies, le monument conquis et le classement général (${esc(String(c.delay))} min après l’arrivée, le temps que Riot envoie les derniers résultats). ${c.malus.crates ? 'Une fois le classement corrigé publié, les caisses s’ouvrent en direct : une caisse par duo qui a joué (sauf à l’arrivée finale). ' : ''}Rendez-vous à l’étape suivante, dans la ville d’après.`)}
       </div>
     </section>`;
   }
@@ -456,6 +467,31 @@
     </article>`;
   }
 
+  /* La caisse Fret Express en démonstration (CaisseStage la monte dans .cx-demo-stage) : rien n'est
+     tiré par le serveur, rien n'est gagné. Les vraies caisses s'ouvrent sur la page /caisse. */
+  function crateDemo(c, m) {
+    const cr = m.crates;
+    if (!cr) return '';
+    // Une rareté sans fiche au catalogue ne peut pas sortir : on ne l'affiche pas
+    const rarities = new Set(m.cards.map((card) => card.rarity));
+    const kinds = cr.kinds.map((k) => {
+      const odds = k.odds.filter((o) => o.pct > 0 && rarities.has(o.rarity));
+      const bar = odds.map((o) => `<span class="is-${slug(o.rarity)}" style="--pct:${o.pct}"></span>`).join('');
+      const text = odds.map((o) => `${String(o.pct).replace('.', ',')} % ${o.rarity}`).join(' · ');
+      return `<li class="cx-kind" data-kind="${esc(k.key)}"><span class="cx-kind-emoji" aria-hidden="true">${esc(k.emoji || '📦')}</span><span class="cx-kind-text"><strong>${esc(k.name)}</strong>${k.who ? `<span class="cx-kind-who">${esc(k.who)}</span>` : ''}</span><span class="cx-odds-bar" aria-hidden="true">${bar}</span><span class="cx-odds-text">${esc(text)}</span></li>`;
+    }).join('');
+    return `<div class="cx-demo" data-caisse-demo>
+        <div class="cx-demo-stage"></div>
+        <aside class="cx-demo-side">
+          ${c.kickers ? '<span class="rg-kicker">Comment on gagne une fiche</span>' : ''}
+          <h3 class="cx-demo-title">${esc(cr.name || 'La caisse Fret Express')}</h3>
+          <p>À l’arrivée des étapes, chaque duo ouvre sa caisse en direct. Le tapis défile, ralentit et s’arrête sous le portique : c’est sa fiche.</p>
+          <ul class="cx-kinds">${kinds}</ul>
+          <p class="help">Démo : rien n’est gagné, rien n’est compté. Les vraies caisses s’ouvrent sur la page <a href="/caisse">Caisse</a>.</p>
+        </aside>
+      </div>`;
+  }
+
   function malus(c) {
     const m = c.malus;
     const headHtml = head(c, 'Pièges et parades', 'Les fiches malus', 'rg-malus-title');
@@ -511,6 +547,7 @@
       <div class="mc-count">${counts.join('')}</div>
       ${rules ? `<div class="rg-cards mc-rules" role="region" tabindex="0" aria-label="Les règles des fiches">${rules}</div>` : ''}
       ${m.blankGame ? `<p class="rg-note mc-blank">${esc(m.blankGame)}</p>` : ''}
+      ${crateDemo(c, m)}
       <div class="mc-grid" role="list" tabindex="0" aria-label="Les ${esc(String(m.cards.length))} fiches">${m.cards.map((card) => malusCard(card, labels)).join('')}</div>
       ${legend.length ? `<p class="rg-note">${legend.join(' ')}</p>` : ''}
       ${guide}
@@ -607,6 +644,8 @@
     statTiles,
     statsHtml,
     malusOf,
+    /* Une fiche malus seule (modale « Lire la fiche » de la caisse) */
+    card: (card, labels) => malusCard(card, labels || {}).replace(' role="listitem"', ''),
     render(name, data) {
       const fn = SECTIONS[name];
       if (!fn || !RaceUI()) return '';

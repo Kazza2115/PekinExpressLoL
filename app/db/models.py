@@ -309,3 +309,37 @@ class WheelState(SQLModel, table=True):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class MalusCrate(SQLModel, table=True):
+    """Caisse de fiches malus (`services.crates`) : une ligne par caisse, scellée à la préparation de la
+    tournée d'une étape, puis ouverte (fiche tirée, tapis figé), puis en main, jouée ou défaussée.
+    Statut : sealed → in_hand ⇄ played ⇄ discarded.
+
+    `due_key` (« s2:t5:base », « s2:t5:monument ») rend la préparation idempotente : la clé de base
+    est la même pour la caisse de voyage et celle de la revanche, un duo n'a donc jamais deux caisses
+    de base pour une même étape.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    due_key: str = Field(unique=True, index=True)
+    stage_number: int = Field(index=True)  # arrivée qui l'a donnée
+    seq: int = 0  # rang d'ouverture dans la tournée (tiré au sort)
+    team_id: int = Field(foreign_key="team.id", index=True)
+    kind: str  # voyage | revanche | monument
+    reason: str = "played"  # played | last | monument
+    status: str = Field(default="sealed", index=True)  # sealed | in_hand | played | discarded
+    number: int | None = Field(default=None, unique=True, index=True)  # n° d'ouverture dans la course
+    rarity: str | None = None
+    card_key: str | None = None
+    rule: str | None = None  # None | une_par_duo | plafond | garantie
+    odds: str | None = None  # JSON [[rareté, %], …] appliqués au tirage
+    reel: str | None = None  # JSON : les clés du tapis, la gagnante à `win_index`
+    win_index: int | None = None
+    stop_offset: float | None = None  # −0,38..0,38 de la largeur d'une tuile, autour du centre
+    target_team_id: int | None = None  # duo visé (facultatif, sans clé étrangère)
+    played_stage: int | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    opened_at: datetime | None = None
+    resolved_at: datetime | None = None  # sortie de la main (jouée ou défaussée)
+    announced_at: datetime | None = None  # récapitulatif Discord de la tournée envoyé
