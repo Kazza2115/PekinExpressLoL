@@ -116,7 +116,7 @@
     const list = options && options.length ? options : [];
     els.rotor.innerHTML = list.length
       ? slices(list).map(sliceSvg).join('')
-      : `<circle r="${R}" class="roue-empty"></circle><text class="roue-label" y="4" text-anchor="middle">En attente</text>`;
+      : `<circle r="${R}" class="roue-empty"></circle><text class="roue-label" y="${Math.round(R * 0.4)}" text-anchor="middle">En attente</text>`; /* sous le moyeu (r = 16), pas derrière */
     els.rotor.dataset.sig = JSON.stringify(list.map((o) => o.player_id));
     setRotation(0);
   }
