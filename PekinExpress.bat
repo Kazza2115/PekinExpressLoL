@@ -158,7 +158,7 @@ rem Ecrit un .env complet (identique a .env.example) sans dependre de la copie
 >>".env" echo.
 >>".env" echo # Regles du challenge
 >>".env" echo GAMES_PER_DAY=10
->>".env" echo MAX_PLAYERS=8
+>>".env" echo MAX_PLAYERS=12
 >>".env" echo TIMEZONE=Europe/Paris
 >>".env" echo.
 >>".env" echo # Webhook Discord (optionnel). Vide = desactive.
