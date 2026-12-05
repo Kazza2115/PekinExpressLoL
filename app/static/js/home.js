@@ -465,12 +465,19 @@
   }
 
   /* Arrêts de Page suivante : les sections, plus la roue avec ses commandes, la caisse de démo, la
-     grille des fiches et la légendaire (le haut de sa rangée : projetée, elle tient alors entière à l'écran). */
+     grille des fiches et la première légendaire (le haut de leur rangée : projetée, elle tient alors
+     entière à l'écran ; les suivantes sont sur la même rangée, un seul arrêt suffit). */
   const INNER_STOPS = '#roue .roue-layout, #malus .cx-demo, #malus .mc-grid, #malus .mc-card.is-legendaire';
   function stops() {
     const sections = visibleSections();
     const list = sections.slice();
+    let legendary = false;
     $$(INNER_STOPS, peRoot).forEach((el) => {
+      // Plusieurs légendaires : seule la première (le haut de leur rangée) fait un arrêt
+      if (el.classList.contains('mc-card')) {
+        if (legendary) return;
+        legendary = true;
+      }
       if (el.getClientRects().length) list.push({ el, top: el.getBoundingClientRect().top });
     });
     return list.sort((a, b) => a.top - b.top)

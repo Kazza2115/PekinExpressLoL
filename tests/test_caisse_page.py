@@ -41,6 +41,10 @@ def test_caisse_page_in_classic_format(client: TestClient):
     catalogue = _embedded(html, "caisse-catalogue")
     assert catalogue["malus"]["crates"] == malus.crates_catalogue()
     assert [k["key"] for k in catalogue["malus"]["crates"]["kinds"]] == ["voyage", "revanche", "monument"]
+    # Les 4 raretés et le maintien de chacune (épique : 5 s), lus par caisse-stage.js
+    assert [o["rarity"] for o in catalogue["malus"]["crates"]["kinds"][0]["odds"]] == list(malus.RARITY_LABELS)
+    assert catalogue["malus"]["crates"]["timing"]["epic_hold_ms"] == 5000
+    assert catalogue["malus"]["order"]["rarity"] == ["commune", "rare", "épique", "légendaire"]
     state = _embedded(html, "caisse-state")
     assert state["enabled"] is False and state["round"] is None
     assert re.search(r'<a href="/caisse" class="active" aria-current="page">Caisse</a>', html)

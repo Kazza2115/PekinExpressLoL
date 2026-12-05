@@ -27,7 +27,7 @@ from tests.test_crates_api import no_announce  # noqa: F401 — décor partagé
 from tests.test_race_api import _challenge, _ok, live_race  # noqa: F401 — décor partagé
 from tests.test_race_engine import race_challenge
 
-C, R, L = malus.RARITY_COMMON, malus.RARITY_RARE, malus.RARITY_LEGENDARY
+C, R, E, L = malus.RARITY_COMMON, malus.RARITY_RARE, malus.RARITY_EPIC, malus.RARITY_LEGENDARY
 TIMING = malus.CRATE_TIMING_MS
 # Un essai entier, au plus long (légendaire) : départ commun, tapis, maintien et son supplément
 SPAN = timedelta(
@@ -84,12 +84,14 @@ def test_trial_draws_a_card_and_a_reel_like_a_real_crate(session: Session, cours
     assert crate["team"] is None and crate["number"] is None and crate["stage_number"] is None
     assert crate["status"] == "trial" and crate["rule"] is None and crate["reason"] is None
     assert (crate["kind"], crate["kind_name"], crate["kind_emoji"]) == ("revanche", "Caisse de la revanche", "🏮")
-    assert crate["odds"] == [{"rarity": C, "pct": 50}, {"rarity": R, "pct": 38}, {"rarity": L, "pct": 12}]
+    assert crate["odds"] == [{"rarity": C, "pct": 40}, {"rarity": R, "pct": 32}, {"rarity": E, "pct": 16},
+                             {"rarity": L, "pct": 12}]
     assert crate["opened_at"] == NOW.isoformat()
     # Départ commun sur toutes les pages, puis fin du maintien (tapis, maintien de la rareté, supplément)
     starts = NOW + timedelta(milliseconds=crates.TRIAL_LEAD_MS)
     assert crate["starts_at"] == starts.isoformat()
-    hold = TIMING["legendary_hold_ms"] if crate["rarity"] == L else TIMING["hold_ms"]
+    hold = {L: TIMING["legendary_hold_ms"], E: TIMING["epic_hold_ms"]}.get(crate["rarity"], TIMING["hold_ms"])
+    assert hold == crates.hold_ms(crate["rarity"])
     ends = starts + timedelta(milliseconds=crates.REEL_MS + hold + crates.TRIAL_EXTRA_HOLD_MS)
     assert crate["ends_at"] == ends.isoformat()
     assert crates.REEL_MS == TIMING["intro_ms"] + TIMING["roll_ms"] + TIMING["settle_ms"]
@@ -130,7 +132,7 @@ def test_trial_follows_the_base_odds_of_each_kind(session: Session, course):
 
 
 def test_trials_neither_follow_nor_touch_the_legendary_rules(session: Session, course):
-    """Plafond atteint : l'essai garde ses chances de base (la légendaire peut sortir) et ne compte pas."""
+    """Plafond atteint : l'essai garde ses chances de base (une légendaire peut sortir) et ne compte pas."""
     challenge = course["challenge"]
     crates.prepare_round(session, 1, now=NOW)
     _open_all(session, Always(99))  # 3 légendaires sur la course : plafond atteint
@@ -141,7 +143,7 @@ def test_trials_neither_follow_nor_touch_the_legendary_rules(session: Session, c
     for kind in malus.CRATE_KINDS:
         crate = crates.open_trial(session, kind.key, now=now, rng=Always(99))["crate"]
         now += STEP
-        assert crate["rarity"] == L and crate["card_key"] == malus.LEGENDARY_KEY and crate["rule"] is None
+        assert crate["rarity"] == L and crate["card_key"] in malus.LEGENDARY_KEYS and crate["rule"] is None
     assert crates.public_view(session, now=NOW) == before_public
     assert crates.admin_view(session, challenge, now=NOW) == before_admin
 
@@ -219,18 +221,29 @@ def test_trial_waits_for_the_end_of_a_round(session: Session, course):
     assert crates.open_trial(session, malus.CRATE_TRAVEL, now=LATER)["trial"] is True
 
 
-@pytest.mark.parametrize("legendary", [False, True])
-def test_a_trial_never_cuts_the_reveal_of_a_real_crate(session: Session, course, legendary: bool):
+@pytest.mark.parametrize(("roll", "rarity", "hold_key"), [
+    (0, C, "hold_ms"), (90, E, "epic_hold_ms"), (99, L, "legendary_hold_ms"),
+])
+def test_a_trial_never_cuts_the_reveal_of_a_real_crate(session: Session, course, roll: int, rarity: str, hold_key: str):
     """Dernière caisse d'une tournée : plus aucune scellée, mais son tapis roule encore sur tous les écrans,
-    puis sa révélation reste (plus longtemps pour une légendaire) ; l'essai attend la fin (409)."""
+    puis sa révélation reste (plus longtemps pour une épique, plus encore pour une légendaire) ; l'essai
+    attend la fin (409)."""
     crates.prepare_round(session, 1, now=NOW)
-    count = len(_rows(session))
+    rows = _rows(session)
+    count = len(rows)
+    # La dernière caisse ouverte est une caisse de voyage (90 : épique, 99 : légendaire)
+    travel = next(r for r in rows if r.kind == malus.CRATE_TRAVEL)
+    rest = [r for r in rows if r.id != travel.id]
+    for seq, row in enumerate(rest + [travel], start=1):
+        row.seq = seq
+        session.add(row)
+    session.commit()
     for index in range(count):
-        rng = Always(99) if legendary and index == count - 1 else Always(0)
+        rng = Always(roll) if index == count - 1 else Always(0)
         last = crates.open_next(session, now=NOW + timedelta(seconds=index), rng=rng)
     opened_at = NOW + timedelta(seconds=count - 1)
-    assert (last["crate"]["rarity"] == L) is legendary and last["round"]["next"] is None
-    hold = TIMING["legendary_hold_ms"] if legendary else TIMING["hold_ms"]
+    assert last["crate"]["rarity"] == rarity and last["round"]["next"] is None
+    hold = TIMING[hold_key]
     end = opened_at + timedelta(milliseconds=crates.REEL_MS + hold)
     for at in (opened_at + timedelta(milliseconds=150), end - timedelta(milliseconds=1)):
         with pytest.raises(crates.CrateConflict) as cut:
@@ -337,8 +350,9 @@ def test_trials_do_not_count_for_the_real_crates(
     assert view["legendary"]["drawn"] == 0 and view["history"] == [] and all(t["hand"] == [] for t in view["teams"])
     _ok(client.post("/api/admin/crates/prepare", json={"stage_number": 1}, headers=admin_headers))
     opened = [_ok(client.post("/api/admin/crates/open", json={}, headers=admin_headers))["crate"] for _ in range(3)]
-    # Bleu (voyage + monument) et Rouge (revanche) : 2 légendaires (une par duo), le plafond n'est pas touché
-    assert sorted(c["rarity"] for c in opened) == sorted([L, L, R])
+    # Bleu (voyage + monument) et Rouge (revanche) : 2 légendaires (une par duo, sa 2e caisse donne une
+    # épique), le plafond n'est pas touché
+    assert sorted(c["rarity"] for c in opened) == sorted([L, L, E])
     final = _ok(client.get("/api/crates"))
     assert final["legendary"]["drawn"] == 2 and len(final["history"]) == 3
     assert no_announce == [((1,), {})]  # le récapitulatif ne parle que de la vraie tournée

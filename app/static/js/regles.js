@@ -20,7 +20,7 @@
   const ORDER = ['notice', 'hero', 'oneliner', 'steps', 'points', 'route', 'monuments', 'missions', 'malus', 'counts', 'cta'];
 
   /* Réécrit la page seulement si son HTML change (chaque événement recharge les données), et rouvre
-     les blocs que le lecteur avait dépliés (mode d'emploi de la légendaire). */
+     les blocs que le lecteur avait dépliés (mode d'emploi des légendaires). */
   let lastHtml = null;
   function render() {
     if (!root || !RaceUI || !Sections) return;

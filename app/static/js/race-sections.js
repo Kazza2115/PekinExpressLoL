@@ -96,11 +96,11 @@
   /* Fiches malus du catalogue : rien d'inventé ici, une entrée invalide est ignorée. */
   function malusOf(catalogue) {
     const m = catalogue && catalogue.malus;
-    const empty = { cards: [], rules: {}, labels: {}, rarityOrder: [], kindOrder: [], intro: '', summary: [], blankGame: '', guide: null, legendary: null, crates: null };
+    const empty = { cards: [], rules: {}, labels: {}, rarityOrder: [], kindOrder: [], intro: '', summary: [], blankGame: '', guide: null, legendaries: [], counter: null, crates: null };
     if (!m || typeof m !== 'object') return empty;
     const labels = m.labels && typeof m.labels === 'object' ? m.labels : {};
     /* Ordre des raretés et des sortes : les listes du catalogue (le JSON intégré par `tojson` a ses
-       clés triées, « légendaire » y passe avant « rare »), sinon l'ordre des libellés */
+       clés triées, « épique » et « légendaire » y passent avant « rare »), sinon l'ordre des libellés */
     const listOf = (name) => {
       const listed = m.order && Array.isArray(m.order[name]) ? m.order[name].filter((r) => typeof r === 'string') : [];
       return listed.length ? listed : Object.keys(labels[name] || {});
@@ -115,13 +115,19 @@
     const rules = m.rules && typeof m.rules === 'object' ? m.rules : {};
     const text = (v) => (typeof v === 'string' ? v : '');
     const summary = (Array.isArray(m.summary) ? m.summary : []).filter((line) => typeof line === 'string' && line);
-    /* Mode d'emploi de la légendaire (questions et réponses), seulement si sa fiche est au catalogue */
+    /* Mode d'emploi des légendaires (questions et réponses), seulement si l'une d'elles est au
+       catalogue (`legendary.keys`, ou l'ancienne clé unique `legendary.key`) */
     const lg = m.legendary && typeof m.legendary === 'object' ? m.legendary : {};
     const guideRules = (Array.isArray(lg.rules) ? lg.rules : [])
       .filter((r) => r && typeof r === 'object' && text(r.text))
       .map((r) => ({ title: text(r.title), text: r.text }));
-    const guideCard = cards.find((c) => c.key === lg.key) || null;
-    const guide = guideRules.length && guideCard ? { card: guideCard, title: text(lg.title) || guideCard.name, rules: guideRules } : null;
+    const keys = Array.isArray(lg.keys) ? lg.keys.filter((k) => typeof k === 'string') : (typeof lg.key === 'string' ? [lg.key] : []);
+    const legendaries = cards.filter((c) => keys.indexOf(c.key) >= 0);
+    const guide = guideRules.length && legendaries.length
+      ? { cards: legendaries, title: text(lg.title) || legendaries.map((c) => c.name).join(', '), rules: guideRules }
+      : null;
+    /* La seule parade contre une légendaire (Assurance tous risques), si elle est au catalogue */
+    const counter = legendaries.length ? (cards.find((c) => c.key === 'assurance_tous_risques' && c.kind === 'protection') || null) : null;
     /* Caisses Fret Express : les sortes valides du catalogue (nom et chances), sinon rien */
     const cr = m.crates && typeof m.crates === 'object' ? m.crates : null;
     const crateKinds = (cr && Array.isArray(cr.kinds) ? cr.kinds : [])
@@ -135,7 +141,7 @@
     const crates = crateKinds.length ? { name: text(cr.name), kinds: crateKinds } : null;
     return {
       cards, rules, labels, rarityOrder: order, kindOrder: listOf('kind'), intro: text(m.intro), summary,
-      blankGame: text(m.blank_game), guide, legendary: guideCard, crates,
+      blankGame: text(m.blank_game), guide, legendaries, counter, crates,
     };
   }
 
@@ -273,9 +279,15 @@
       ${c.kickers ? '<h2 class="sr-only">Le principe</h2>' : ''}
       <p class="rg-oneliner-text">Chaque ${h.evening ? 'soir' : 'jour'} est une étape. Le duo qui gagne le plus de LP pendant l’étape marque le plus de points. À l’arrivée à ${esc(last ? last.city : 'la dernière ville')}, le duo qui a le plus de points gagne Pékin Express.</p>
       <p class="muted">Seules les parties jouées en duo comptent. ${c.malus.cards.length
-        ? `Tout le reste est calculé par le site : à part les fiches malus que vous jouez${c.malus.legendary ? ' (et, visé par la légendaire, les champions que vous ne possédez pas)' : ''}, vous n’avez rien à déclarer, il suffit de jouer ensemble.`
+        ? `Tout le reste est calculé par le site : à part les fiches malus que vous jouez${c.malus.legendaries.length ? ' (et les champions que vous ne possédez pas, si une légendaire vous en impose)' : ''}, vous n’avez rien à déclarer, il suffit de jouer ensemble.`
         : 'Tout le reste est calculé et vérifié par le site : vous n’avez rien à déclarer, il suffit de jouer ensemble.'}</p>
     </section>`;
+  }
+
+  /* Riposte contre une légendaire : seulement avec sa parade (nom du catalogue), sinon jamais */
+  function riposteNote(m) {
+    if (!m.legendaries.length) return '';
+    return m.counter ? `, et contre une légendaire seulement avec la fiche ${esc(m.counter.name)}` : ', sauf contre une légendaire';
   }
 
   function steps(c) {
@@ -288,7 +300,7 @@
         <p>${text}</p>
       </article>`;
     const malusCard = c.malus.cards.length
-      ? card('clock', 'red', `${esc(h.same && h.before ? h.before : '1 h avant')} · dès l’étape 2`, 'Les fiches malus sont dévoilées', `Chaque malus joué est annoncé sur Discord avec son expéditeur. Le duo visé peut riposter jusqu’au départ${c.malus.legendary ? ', sauf contre la légendaire' : ''}.`)
+      ? card('clock', 'red', `${esc(h.same && h.before ? h.before : '1 h avant')} · dès l’étape 2`, 'Les fiches malus sont dévoilées', `Chaque malus joué est annoncé sur Discord avec son expéditeur. Le duo visé peut riposter jusqu’au départ${riposteNote(c.malus)}.`)
       : '';
     return `<section class="rg-section">
       ${head(c, h.same ? `${h.start} → ${h.end}` : 'Le déroulé', 'Une étape, comment ça se passe')}
@@ -532,11 +544,13 @@
     const summary = m.summary.length
       ? `<div class="mc-summary"><strong>En bref</strong><ol>${m.summary.map((line) => `<li>${esc(line)}</li>`).join('')}</ol></div>`
       : '';
-    /* Légendaire : ses cas limites, repliés sous les fiches (questions et réponses du catalogue) */
+    /* Légendaires : leurs cas limites, repliés sous les fiches (questions et réponses du catalogue) */
     const g = m.guide;
+    const first = g ? g.cards[0] : null;
+    const emojis = g ? g.cards.map((card) => card.emoji).filter(Boolean).join(' ') : '';
     const guide = g
-      ? `<details class="mc-guide is-${slug(g.card.rarity)}">
-        <summary class="mc-guide-summary">${g.card.emoji ? `<span class="mc-guide-emoji" aria-hidden="true">${esc(g.card.emoji)}</span>` : ''}<span class="mc-guide-title">${esc(g.title)}</span>${g.card.rarity_label ? `<span class="mc-guide-rarity">${esc(g.card.rarity_label)}</span>` : ''}</summary>
+      ? `<details class="mc-guide is-${slug(first.rarity)}">
+        <summary class="mc-guide-summary">${emojis ? `<span class="mc-guide-emoji" aria-hidden="true">${esc(emojis)}</span>` : ''}<span class="mc-guide-title">${esc(g.title)}</span>${first.rarity_label ? `<span class="mc-guide-rarity">${esc(first.rarity_label)}</span>` : ''}</summary>
         <ul class="mc-guide-list">${g.rules.map((r) => `<li>${r.title ? `<strong>${esc(r.title)}</strong> : ` : ''}${esc(r.text)}</li>`).join('')}</ul>
       </details>`
       : '';

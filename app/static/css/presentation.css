@@ -210,23 +210,34 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
 .mc-blank { max-width: 1120px; padding-left: 14px; border-left: 3px solid var(--accent); color: var(--race-soft-text); font-size: 15px; }
 .mc-count { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Puces par rareté : la pastille reprend la couleur du bandeau des fiches */
+/* Épique : violet (#a855f7), entre le bleu des rares et l'or des légendaires, losange ◆ en repère */
+.pe-malus, .mc-card, .mc-chip { --mc-epic: #a855f7; --mc-epic-light: #d8b4fe; }
 .mc-chip { --mc-band: var(--muted); }
 .mc-chip.is-rare { --mc-band: var(--blue); }
-.mc-chip.is-epique { --mc-band: var(--rank-master); }
+.mc-chip.is-epique { --mc-band: var(--mc-epic); color: var(--mc-epic-light); border-color: rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.12); }
 .mc-chip.is-legendaire { --mc-band: var(--accent); color: var(--accent); border-color: rgba(229, 182, 77, 0.45); background: var(--accent-soft); }
 .mc-chip::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--mc-band); flex: 0 0 auto; }
-/* La légendaire : seule puce dorée, et l'étoile de sa fiche à la place de la pastille */
+/* Les légendaires : seule puce dorée, et l'étoile de leurs fiches à la place de la pastille ; les
+   épiques : le losange de leurs fiches */
 .mc-chip.is-legendaire::before { content: "★"; content: "★" / ""; width: auto; height: auto; border-radius: 0; background: none; line-height: 1; }
+.mc-chip.is-epique::before { content: "◆"; content: "◆" / ""; width: auto; height: auto; border-radius: 0; background: none; line-height: 1; }
 .mc-rules { align-items: stretch; }
 .mc-rule h3 { font-size: 17px; }
 .mc-rule ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
 .mc-rule li { position: relative; padding-left: 16px; color: var(--race-soft-text); font-size: 14.5px; line-height: 1.45; }
 .mc-rule li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
-/* 12 fiches : 2, 3 ou 4 colonnes selon la largeur, jamais de case vide (12 se divise par 2, 3 et 4) */
+/* Les fiches, rangées par rareté (commune, rare, épique, légendaire) : 2, 3 ou 4 colonnes selon la
+   largeur. 17 fiches ne tombent juste sur aucune grille : chaque rareté au-delà des communes ouvre sa
+   rangée (sur 4 colonnes : deux rangées de communes, puis une rangée de rares, d'épiques, de
+   légendaires ; sur 3 : toutes les rangées pleines après les communes). Sur téléphone, carrousel. */
 .mc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 16px; }
-/* Portables et projecteurs : 3 rangées de 4 (communes, puis rares et la légendaire, en dernier) */
 @media (min-width: 1180px) { .mc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 641px) {
+  .mc-grid > .mc-card:not(.is-rare) + .mc-card.is-rare,
+  .mc-grid > .mc-card:not(.is-epique) + .mc-card.is-epique,
+  .mc-grid > .mc-card:not(.is-legendaire) + .mc-card.is-legendaire { grid-column-start: 1; }
+}
 .mc-grid:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 16px; }
 .mc-card {
   --mc-band: var(--muted);
@@ -236,7 +247,15 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
 }
 .mc-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 6px; background: var(--mc-band); }
 .mc-card.is-rare { --mc-band: var(--blue); }
-.mc-card.is-epique { --mc-band: var(--rank-master); }
+/* Épique : cadre et bandeau violets, léger halo (moins marqué que la légendaire, sans reflet) */
+.mc-card.is-epique {
+  --mc-band: linear-gradient(90deg, #6b21a8, var(--mc-epic) 35%, #e9d5ff 50%, var(--mc-epic) 65%, #6b21a8);
+  border-color: rgba(168, 85, 247, 0.6);
+  background: radial-gradient(130% 50% at 50% 0%, rgba(168, 85, 247, 0.11), transparent 70%), var(--surface);
+  box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.18), 0 0 20px rgba(168, 85, 247, 0.12);
+}
+.mc-card.is-epique .mc-name { color: #ecdcff; }
+.mc-card.is-epique .mc-rarity::before { content: "◆ "; content: "◆ " / ""; }
 /* Légendaire : cadre or, bandeau doré, halo, et un reflet qui passe de temps en temps (sous le texte) */
 .mc-card.is-legendaire {
   --mc-band: linear-gradient(90deg, #a87a22, var(--accent) 30%, #fff1c2 50%, var(--accent) 70%, #a87a22);
@@ -260,7 +279,7 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
 .mc-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .mc-rarity { color: var(--race-soft-text); }
 .mc-card.is-rare .mc-rarity { color: var(--blue); }
-.mc-card.is-epique .mc-rarity { color: var(--rank-master); }
+.mc-card.is-epique .mc-rarity { color: var(--mc-epic-light); }
 .mc-card.is-legendaire .mc-rarity { color: var(--accent); }
 .mc-kind { color: var(--race-dim); }
 .mc-card.is-protection .mc-kind { color: var(--green); }
@@ -273,7 +292,7 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
 .mc-foot { margin-top: auto; padding-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
 .mc-foot .chip { white-space: normal; }
 
-/* Mode d'emploi de la légendaire : replié sous les fiches, ses cas limites sur deux colonnes */
+/* Mode d'emploi des légendaires : replié sous les fiches, leurs cas limites sur deux colonnes */
 .mc-guide {
   max-width: 1120px; border-radius: 14px; background: var(--surface);
   border: 1px solid rgba(229, 182, 77, 0.45);
@@ -286,7 +305,8 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
 .mc-guide-summary::before { content: "▸"; color: var(--accent); transition: transform 0.15s; }
 .mc-guide[open] > .mc-guide-summary::before { transform: rotate(90deg); }
 .mc-guide-summary:hover { background: var(--surface-2); }
-.mc-guide-emoji { font-size: 22px; line-height: 1; }
+/* Les emojis des légendaires côte à côte (une ou plusieurs), sans retour à la ligne */
+.mc-guide-emoji { display: inline-flex; gap: 2px; font-size: 22px; line-height: 1; white-space: nowrap; letter-spacing: 0.08em; }
 .mc-guide-rarity {
   margin-left: auto; color: var(--accent); font-size: 12px; font-weight: 700;
   letter-spacing: 0.08em; text-transform: uppercase;
@@ -343,7 +363,7 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
   .pe-home .rg-mission span { font-size: 15.5px; }
   .pe-home .mc-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pe-home .mc-facts dd, .pe-home .mc-rule li, .pe-home .mc-guide-list li { font-size: 15.5px; }
-  /* Mode d'emploi de la légendaire : toute la largeur de la grille (son libellé sous la légendaire) */
+  /* Mode d'emploi des légendaires : toute la largeur de la grille (son libellé sous les légendaires) */
   .pe-home .mc-guide { max-width: none; }
   .pe-home .pe-phone-url { font-size: 28px; }
   .pe-roue .roue-chooser .roue-who strong, .pe-roue .roue-chooser-name { font-size: 28px; }
@@ -397,7 +417,7 @@ details[open] > .pe-fold-summary { margin-bottom: 16px; }
     overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
     margin: 0 calc(-1 * var(--gutter)); padding: 2px var(--gutter) 10px; scroll-padding: 0 var(--gutter);
   }
-  /* Chaque fiche à sa hauteur : pas de vide sous les fiches courtes (la légendaire est la plus haute) */
+  /* Chaque fiche à sa hauteur : pas de vide sous les fiches courtes (les légendaires sont les plus hautes) */
   .mc-grid { align-items: start; }
   .mc-card { scroll-snap-align: start; }
   /* Règles des fiches : même carrousel, pour ne pas allonger la page */
@@ -460,6 +480,7 @@ body.is-present { --muted: var(--race-soft-text); }
 .is-present .pe-layout.home-layout { grid-template-columns: minmax(0, 1fr); }
 .is-present .card, .is-present .rg-card, .is-present .rg-stat, .is-present .rg-mission,
 .is-present .rg-places, .is-present .rg-rules li, .is-present .mc-card:not(.is-legendaire) { border-color: var(--border-strong); }
+.is-present .mc-card.is-epique { border-color: rgba(168, 85, 247, 0.6); }
 .is-present .help, .is-present .rg-note, .is-present .rg-places p, .is-present .rg-bonus-sub,
 .is-present .mc-facts dd, .is-present .mc-rule li, .is-present .mc-guide-list li, .is-present .rg-mission span,
 .is-present .slot-riot, .is-present .duo-card .duo-player .sub { font-size: 16px; }
@@ -470,7 +491,7 @@ body.is-present { --muted: var(--race-soft-text); }
 .is-present .rs-step-sub, .is-present .rs-mon, .is-present .rmini-city, .is-present .race-banner-sub,
 .is-present .rg-mon-date, .is-present .rg-place-rank, .is-present .pe-coureurs .slot .rank { font-size: 16px; }
 /* Projecteur de portable (sous 1600 px) : fiches sur 3 colonnes, texte un peu plus serré, pour que la
-   rangée de la légendaire (sa fiche est la plus longue) tienne à l'écran à un arrêt de Page suivante */
+   rangée des légendaires (leurs fiches sont les plus longues) tienne à l'écran à un arrêt de Page suivante */
 @media (min-width: 1180px) and (max-width: 1599px) {
   .is-present .mc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .is-present .mc-facts { gap: 7px; }

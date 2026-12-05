@@ -56,6 +56,7 @@
   const TRIAL_WAIT_MAX_MS = 6000; // attente du départ commun au plus (horloge mal estimée)
   const CLOCK_MARGIN_MS = 300; // bouton d'essai : marge sur l'heure du serveur (latence de l'estimation)
   const LEGENDARY = 'légendaire';
+  const RARITY_MARK = { épique: '◆', [LEGENDARY]: '★' }; // la rareté sans la couleur, comme sur le tapis
   const GAME_EVENTS = ['live_start', 'live_end', 'match_recorded'];
 
   // Toasts globaux : ici, la scène les montre déjà (et le toast dévoilerait la file)
@@ -140,7 +141,7 @@
     if (isNaN(at)) return;
     lastOpenedAt = at;
     // Pas d'essai avant la fin de sa révélation (le serveur refuse : 409)
-    freeAt(at - serverOffset + FRESH_MS + (crate.rarity === LEGENDARY ? T.legendary_hold_ms : T.hold_ms));
+    freeAt(at - serverOffset + FRESH_MS + CS.holdMs(crate.rarity, T));
   }
 
   /* Le serveur refuse un essai avant `at` (ms, horloge locale) : le bouton d'essai attend jusque-là. */
@@ -170,8 +171,8 @@
     runQueue();
   }
 
-  const holdFor = (item) => (item.crate && item.crate.rarity === LEGENDARY ? T.legendary_hold_ms : T.hold_ms)
-    + (item.trial ? TRIAL_EXTRA_MS : 0);
+  // Maintien selon la rareté (légendaire, épique, sinon de base), plus long pour un essai
+  const holdFor = (item) => CS.holdMs(item.crate && item.crate.rarity, T) + (item.trial ? TRIAL_EXTRA_MS : 0);
   /* Retard d'un spectateur sur une ouverture (ms), d'après l'horloge du serveur. */
   function lateness(crate) {
     const at = Date.parse((crate && crate.opened_at) || '');
@@ -601,7 +602,7 @@
       if (isPending(c.id)) return `<li class="cx-log-item is-pending">${when}${who}${kind}<span class="cx-log-card">${PENDING_HTML}</span></li>`;
       const card = cardOf(c.card_key);
       const r = CS.slug(c.rarity);
-      const rar = c.rarity === LEGENDARY ? `★ ${rarityLabel(c.rarity)}` : rarityLabel(c.rarity);
+      const rar = RARITY_MARK[c.rarity] ? `${RARITY_MARK[c.rarity]} ${rarityLabel(c.rarity)}` : rarityLabel(c.rarity);
       return `<li class="cx-log-item is-${r}">${when}${who}${kind}<span class="cx-log-card">${esc(card.emoji)} ${esc(card.name)}</span><span class="cx-log-rarity">${esc(rar)}</span>${c.rule === 'garantie' ? '<span class="chip chip-gold">Garantie</span>' : ''}<button type="button" class="btn btn-ghost btn-sm" data-replay="${esc(String(c.id))}"${busy ? ' disabled' : ''}>Revoir</button></li>`;
     }).join('');
     const more = !logAll && hist.length > 30 ? `<li><button type="button" class="btn btn-ghost btn-sm cx-log-more" data-log-all>Tout afficher (${esc(String(hist.length))})</button></li>` : '';
@@ -660,8 +661,9 @@
     if (replaying !== crate) return; // une ouverture en direct l'a interrompue
     replayActive = false;
     if (res && !res.interrupted) {
-      replayHoldUntil = Date.now() + T.hold_ms;
-      setTimeout(renderAll, T.hold_ms + 30);
+      const hold = CS.holdMs(crate.rarity, T);
+      replayHoldUntil = Date.now() + hold;
+      setTimeout(renderAll, hold + 30);
     } else replaying = null;
     renderAll();
   }

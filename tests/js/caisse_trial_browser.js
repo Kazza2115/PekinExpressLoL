@@ -78,6 +78,8 @@ async function main() {
       verdictSub: (s.querySelector('.cx-verdict-sub') || {}).textContent || null,
       prize: (s.querySelector('.cx-prize-name') || {}).textContent || null,
       dashed: getComputedStyle(s).borderTopStyle,
+      accent: getComputedStyle(s).borderTopColor,
+      stampStroke: (s.querySelector('.cx-crate .cx-trial-stamp rect') || { getAttribute: () => null }).getAttribute('stroke'),
     };
   });
   // Ce qui ne doit pas bouger : la tournée, les mains, le journal, les chances (compteur de légendaires)

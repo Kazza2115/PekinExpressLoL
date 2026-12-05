@@ -2,7 +2,8 @@
 tapis (départ, ralentissement monotone, arrêt sous le portique sur la tuile tirée, quels que soient la
 taille des tuiles, de la fenêtre et le décalage d'arrêt), tirages de démonstration (même algorithme que
 le serveur : tapis de 64, gagnante en 56, pas de voisines identiques, fréquences conformes aux chances
-du catalogue) et format des pourcentages."""
+du catalogue, quatre raretés), format des pourcentages, habillage de chaque sorte de caisse, rareté
+épique (maintien, chances, aperçu) et aucune légendaire écrite en dur dans le front."""
 
 from __future__ import annotations
 
@@ -48,6 +49,10 @@ HOLDS = [
 ]
 
 
+def _keys(rarity: str) -> list[str]:
+    return [card["key"] for card in malus.catalogue()["cards"] if card["rarity"] == rarity]
+
+
 @pytest.fixture(scope="module")
 def out() -> dict:
     catalogue = malus.catalogue()
@@ -66,7 +71,8 @@ def out() -> dict:
 
 
 def test_timing_comes_from_the_catalogue(out: dict):
-    assert out["timing"] == malus.CRATE_TIMING_MS
+    # epic_hold_ms : 5000 par défaut si le catalogue ne le donne pas
+    assert out["timing"] == {"epic_hold_ms": 5000, **malus.CRATE_TIMING_MS}
 
 
 def test_phases_follow_the_timeline(out: dict):
@@ -111,8 +117,16 @@ def test_demo_draws_follow_the_catalogue_odds(out: dict):
             assert abs(share - pct) <= 2.5, (key, rarity, share, pct)
             if pct == 0:
                 assert counts.get(rarity, 0) == 0, (key, rarity)
+        legendaries = _keys(malus.RARITY_LEGENDARY)
         forced = demo["forced"]
-        assert forced["rarity"] == malus.RARITY_LEGENDARY and forced["winner"] == forced["card_key"] == "voyage_organise"
+        assert forced["rarity"] == malus.RARITY_LEGENDARY and forced["winner"] == forced["card_key"], forced
+        assert forced["card_key"] in legendaries
+        # « Voir une légendaire » : n'importe laquelle des légendaires du catalogue, pas toujours la même
+        assert set(demo["legendKeys"]) == set(legendaries), demo["legendKeys"]
+        epics = _keys("épique")
+        if epics:  # « Voir une épique »
+            epic = demo["epic"]
+            assert epic["rarity"] == "épique" and epic["winner"] == epic["card_key"] and epic["card_key"] in epics, epic
 
 
 def test_demo_draws_never_use_the_heavy_backpack_without_quota(out: dict):
@@ -149,9 +163,9 @@ def test_rule_notes_name_the_legendary(out: dict):
     """La mention sous les chances de la caisse suivante dit de quoi elle parle (la ligne « légendaire »
     disparaît des chances quand sa part passe aux rares)."""
     garantie, plafond, une, none, other = out["ruleNote"]
-    assert garantie == {"note": "★ Dernière caisse de la course et aucune légendaire sortie : la légendaire est garantie !", "gold": True}
-    assert plafond == {"note": "★ Les 3 légendaires sont sorties : leur part passe aux rares", "gold": False}
-    assert une == {"note": "★ La légendaire est déjà tirée par ce duo : sa part passe aux rares", "gold": False}
+    assert garantie == {"note": "★ Dernière caisse de la course et aucune légendaire sortie : une légendaire est garantie !", "gold": True}
+    assert plafond == {"note": "★ Les 3 légendaires de la course sont sorties : leur part passe aux épiques", "gold": False}
+    assert une == {"note": "★ Ce duo a déjà tiré une légendaire : leur part passe aux épiques", "gold": False}
     assert none is None and other is None
 
 
@@ -175,6 +189,8 @@ def test_trial_texts_caption_and_crate(out: dict):
     assert "Duo Rouge" not in json.dumps(caption, ensure_ascii=False) and "7" not in json.dumps(caption)
     assert trial["captionEmpty"]["title"] == "📦 Caisse"
     assert "cx-trial-stamp" in trial["svg"] and ">ESSAI</text>" in trial["svg"] and "REVANCHE" in trial["svg"]
+    # Le tampon d'essai est sarcelle : le violet appartient désormais aux épiques
+    assert "#5eead4" in trial["svg"] and "#c9a2ff" not in trial["svg"]
     assert "cx-trial-stamp" not in trial["svgReal"] and "ESSAI" not in trial["svgReal"]
     # Apostrophes courbes dans les textes affichés (les espaces insécables : la typographie de la page)
     for text in (*texts.values(), *caption.values()):
@@ -231,3 +247,113 @@ def test_front_wiring_of_the_crates():
     handler = handler[:handler.index("},\n")]
     assert "trialsSeen" in handler and "trialTiming(c).stale" in handler and "enqueue({ crate: c, trial: true })" in handler
     assert "'/api/admin/crates/trial'" in caisse_js and "mode: 'trial'" in caisse_js
+
+
+def test_each_crate_kind_has_its_own_skin(out: dict):
+    """Une caisse par sorte : bois et sangle (voyage), laque rouge et lanterne (revanche), marbre, colonnes
+    et sceau au laurier (monument) ; la même charpente animée (couvercle, fuites de lumière, étiquette) ;
+    une sorte inconnue prend la caisse de voyage ; l'étiquette est échappée ; le tampon ESSAI sur toutes."""
+    assert out["skinKeys"] == [kind.key for kind in malus.CRATE_KINDS]
+    skins = {s["kind"]: s for s in out["skins"]}
+    markers = {
+        "voyage": ("FRAGILE", "FRET", "EXPRESS", "cx-wood1-3"),
+        "revanche": ("cx-lantern", "cx-lacq-3", "REVANCHE", "cx-paper-3"),
+        "monument": ("cx-seal", "cx-marble-3", "MONUMENT", "cx-goldh-3"),
+    }
+    for kind, needles in markers.items():
+        svg = skins[kind]["svg"]
+        assert f'data-skin="{kind}"' in svg and f'class="cx-skin-{kind}"' in svg, kind
+        for needle in needles:
+            assert needle in svg, (kind, needle)
+        for other, other_needles in markers.items():
+            if other != kind:
+                assert other_needles[0] not in svg, (kind, other)
+        # La charpente commune : animée de la même façon pour toutes les sortes
+        for part in ('class="cx-body-g"', 'class="cx-lid"', 'class="cx-leak"', 'class="cx-label-no"', "cx-ribbon"):
+            assert part in svg, (kind, part)
+        assert svg.index('class="cx-body-g"') < svg.index('class="cx-lid"'), kind  # le couvercle par-dessus
+        assert "<b>" not in svg and "&lt;b&gt;N° 009&lt;/b&gt;" in svg, kind
+        assert "cx-trial-stamp" not in svg and "ESSAI" not in svg, kind
+        trial = skins[kind]["trial"]
+        assert "cx-trial-stamp" in trial and ">ESSAI</text>" in trial and "#5eead4" in trial, kind
+    assert 'data-skin="voyage"' in skins["inconnue"]["svg"]
+    # Des identifiants de dégradés propres à chaque scène (plusieurs scènes sur une page)
+    assert "cx-wood1-3" in skins["voyage"]["svg"] and "cx-wood1-4" in skins["voyage"]["trial"]
+
+
+def test_epic_rarity_hold_odds_and_order(out: dict):
+    """Quatre raretés (commune < rare < épique < légendaire) : maintien propre à l'épique, lignes de chances
+    « ◆ Épique 10 % », chances de chaque sorte qui font 100, chances par défaut à quatre raretés."""
+    rarity = out["rarity"]
+    assert rarity["order"] == ["commune", "rare", "épique", "légendaire"]
+    timing = {"epic_hold_ms": 5000, **malus.CRATE_TIMING_MS}
+    assert rarity["hold"] == {
+        "commune": timing["hold_ms"], "rare": timing["hold_ms"], "épique": timing["epic_hold_ms"],
+        "légendaire": timing["legendary_hold_ms"], "inconnue": timing["hold_ms"],
+    }
+    assert rarity["holdNoEpic"] == 5000  # ancien catalogue sans epic_hold_ms
+    default = {o["rarity"]: o["pct"] for o in rarity["defaultOdds"]}
+    assert default == {"commune": 60, "rare": 24, "épique": 10, "légendaire": 6}
+    assert rarity["defaultMini"] == (
+        '<li class="is-commune">Commune 60 %</li><li class="is-rare">Rare 24 %</li>'
+        '<li class="is-epique">◆ Épique 10 %</li><li class="is-legendaire">★ Légendaire 6 %</li>'
+    )
+    assert rarity["short"] == ["Voyage", "Revanche", "Monument"]
+    for key, demo in out["demo"].items():
+        odds = demo["odds"]
+        assert sum(o["pct"] for o in odds) == 100, key
+        mini = demo["oddsMini"]
+        for o in odds:
+            if o["pct"] > 0:
+                slug = o["rarity"].replace("é", "e")
+                assert f'<li class="is-{slug}">' in mini and f'{o["pct"]} %</li>' in mini, (key, o)
+            else:
+                assert f'is-{o["rarity"].replace("é", "e")}"' not in mini, (key, o)  # 0 % : pas de ligne
+    if "épique" in malus.catalogue()["order"]["rarity"]:
+        assert '<li class="is-epique">◆ Épique 10 %</li>' in out["demo"]["voyage"]["oddsMini"]
+
+
+def test_front_never_hard_codes_a_legendary_card():
+    """Plusieurs légendaires : le front n'écrit aucune fiche légendaire en dur (tout vient du catalogue)."""
+    static = ROOT / "app" / "static"
+    legendaries = [card for card in malus.catalogue()["cards"] if card["rarity"] == malus.RARITY_LEGENDARY]
+    assert legendaries
+    files = [static / "js" / name for name in ("caisse-stage.js", "caisse.js", "home.js")]
+    files += [static / "css" / name for name in ("caisse.css", "presentation.css")]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        for card in legendaries:
+            assert card["key"] not in text and card["name"] not in text, (path.name, card["key"])
+
+
+def test_epic_rarity_is_styled_everywhere():
+    """L'épique a son style partout où une rareté en a un : tapis, tampon, gain, scène révélée, chances,
+    tournée, mains, journal, et les fiches du catalogue (accueil, /regles) ; l'essai n'est plus violet."""
+    css = (ROOT / "app" / "static" / "css" / "caisse.css").read_text(encoding="utf-8")
+    for selector in (
+        ".cx-tile.is-epique {", ".cx-stamp.is-epique {", ".cx-prize.is-epique {", '[data-rarity="epique"]',
+        ".cx-odds-mini .is-epique", ".cx-odds-bar > .is-epique", ".cx-round-res.is-epique", ".cx-chip.is-epique",
+        ".cx-log-item.is-epique", ".cx-pulse", ".cx-spark.is-epique",
+    ):
+        assert selector in css, selector
+    assert "#a855f7" in css and "#c9a2ff" not in css and "185, 140, 245" not in css
+    for kind in ("revanche", "monument"):
+        assert f'.cx-stage[data-kind="{kind}"]' in css, kind
+    reduced = css[css.index("@media (prefers-reduced-motion: reduce)"):]
+    assert ".cx-pulse" in reduced and ".cx-motes" in reduced and ".cx-mote" in reduced
+    pres = (ROOT / "app" / "static" / "css" / "presentation.css").read_text(encoding="utf-8")
+    for selector in (".mc-card.is-epique {", ".mc-card.is-epique .mc-name", ".mc-card.is-epique .mc-rarity", ".mc-chip.is-epique"):
+        assert selector in pres, selector
+
+
+def test_trial_border_wins_over_rarity_reveals():
+    """Une caisse d'essai qui révèle une épique ou une légendaire garde sa bordure sarcelle
+    pointillée : la règle d'essai vient après celles des raretés, avec une spécificité au moins
+    égale (bug vu en vrai : une légendaire d'essai prenait la bordure dorée)."""
+    css = (ROOT / "app" / "static" / "css" / "caisse.css").read_text(encoding="utf-8")
+    rule = '.cx-stage[data-mode="trial"][data-state][data-rarity] {'
+    assert rule in css
+    position = css.index(rule)
+    assert position > css.index('.cx-stage[data-state="reveal"][data-rarity="legendaire"] {')
+    assert position > css.index('.cx-stage[data-state="reveal"][data-rarity="epique"] {')
+    assert "border-color: var(--cx-trial-line)" in css[position : position + 200]

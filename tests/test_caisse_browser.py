@@ -161,6 +161,19 @@ def test_crate_opening_in_a_real_browser(caisse_server: str):
     assert home["roll"] <= 0 and home["reveal"] <= 0, home
     assert home["writes"] == [] and home["mode"] == "demo"
     assert home["gate"]["index"] == "56" and home["gate"]["winner"] is True
+    # Démo : une caisse habillée par sorte (choix dans la barre, sorte surlignée à côté) ; aperçu d'une épique
+    picker = out["homePicker"]
+    kinds = [kind.key for kind in malus.CRATE_KINDS]
+    assert list(picker["skins"]) == kinds
+    for kind, skin in picker["skins"].items():
+        assert skin == {"kind": kind, "state": "idle", "skin": kind, "pressed": [kind], "picked": [kind]}, skin
+    assert picker["overflow"] <= 0 and picker["writes"] == []
+    if any(card.rarity == "épique" for card in malus.CARDS):
+        epic = picker["epic"]
+        assert epic is not None, "bouton « Voir une épique » absent"
+        assert epic["kind"] == "monument" and epic["rarity"] == "epique" and epic["prize"] and epic["pulse"], epic
+        assert _plain(epic["stamp"]) == "◆ Épique ◆" and epic["overflow"] <= 0, epic
+        assert epic["gate"]["rarity"] == "epique" and epic["gate"]["index"] == "56", epic
 
     # 4. Accueil projeté : la légendaire de démo tient entière dans sa scène
     for fit in out["present"]:
@@ -207,6 +220,8 @@ def test_trial_crate_in_a_real_browser(trial_server: str):
         assert moment["mode"] == "trial" and moment["chip"] == "Essai" and moment["kind"] == "revanche", moment
         assert _plain(moment["band"]) == "🧪 Caisse d’essai · ne compte pas" and moment["dashed"] == "dashed", moment
         assert moment["label"] == "ESSAI" and moment["stamp"] is True, moment
+        # Sarcelle (bordure pointillée, tampon) : le violet est aux épiques, la teinte de la sorte s'efface
+        assert moment["accent"].startswith("rgba(45, 212, 191,") and moment["stampStroke"] == "#5eead4", moment
         assert moment["title"] == "🏮 Caisse de la revanche" and moment["kicker"] == "Essai de l’organisateur", moment
         assert not any(team in json.dumps(moment, ensure_ascii=False) for team in teams), moment
     assert _plain(out["rolling"]["board"]["status"]) == "🧪 Essai en cours"

@@ -182,7 +182,8 @@ marcher sur ces données. Le palmarès en format `race` : podium par points, plu
   réussies, monument (conquérant ou invaincu), classement général, prochaine ville.
 - Caisses : un récapitulatif par tournée (30 s après la dernière ouverture, le temps des animations ;
   sans mention du rôle),
-  la légendaire mise en avant.
+  les légendaires mises en avant (le nom de chaque fiche tirée, au pluriel s'il y en a plusieurs),
+  puis les épiques.
 - L'annonce v1 « c'est parti » n'est pas envoyée en format `race` (le départ de l'étape 1 la
   remplace). Cartes de résultat par partie : inchangées.
 
@@ -306,42 +307,59 @@ au duo visé.
 | `enveloppe_piegee` | commune | malus | la mission du soir à réussir dans 2 parties |
 | `carte_postale` | commune | malus | une carte postale sur Discord après chaque défaite (sur l'honneur) |
 | `sac_a_dos_leste` | commune | malus | 1 partie comptée de moins (quota − 1, ne pèse qu'au quota) |
-| `amulette` | commune | protection | annule un malus commun ou rare |
+| `amulette` | commune | protection | annule un malus commun, rare ou épique (jamais une légendaire) |
 | `place_reservee` | rare | malus | un rôle que l'un des deux doit jouer à chaque partie |
 | `auto_stop` | rare | malus | les LP de la 1re victoire (30 au plus) passent au lanceur |
-| `retour_a_l_envoyeur` | rare | protection | renvoie un malus commun ou rare au lanceur |
+| `retour_a_l_envoyeur` | rare | protection | renvoie un malus commun, rare ou épique au lanceur |
+| `depaysement` | *épique* | malus | chaque joueur perd son rôle de prédilection (le plus joué dans ses parties comptées de la course avant le départ ; égalité : au choix du lanceur ; sans partie : rien) pour l'étape (`position`) |
+| `siege_attribue` | *épique* | malus | un joueur nommé par le lanceur joue le rôle attribué dans chaque partie comptée de l'étape (`position`) |
+| `assurance_tous_risques` | *épique* | protection | annule n'importe quel malus, légendaire comprise (la seule parade contre elles) |
 | `voyage_organise` | **légendaire** | malus | le lanceur choisit le champion d'un joueur visé pour la 1re partie comptée commencée après le départ (3 champions dans l'ordre ; bans et champions des 8 joueurs hors du duo lus dans `Match.raw_json`) |
+| `lune_de_miel` | **légendaire** | malus | le lanceur choisit le champion des deux joueurs pour une partie (3 champions dans l'ordre pour chacun, aucun sur les deux listes ; les règles de Voyage organisé pour chaque joueur) |
+| `circuit_impose` | **légendaire** | malus | le lanceur impose un rôle à chaque joueur (deux rôles différents) pour les 2 premières parties comptées commencées après le départ (`position`) |
 
-La légendaire peut sortir de n'importe quelle caisse, pour n'importe quel duo (une par duo, 3 au
-plus, au moins une par course), se joue en plus du malus de l'étape, avec les mêmes limites qu'un malus
-(jamais sur la cible de son autre malus) et n'est arrêtée par aucune protection. Ses cas limites
-(`LEGENDARY_GUIDE`) sont affichés repliés sous les fiches. Le futur moteur devra stocker le joueur
-visé et la liste ordonnée définitive (rayures et remplaçants compris), annoncée 30 min avant le
-départ.
+17 fiches : 8 communes, 3 rares, 3 épiques, 3 légendaires (14 malus, 3 protections ; 13 malus sur
+14 vérifiables avec les stats). Les épiques sont des malus de rôle d'une étape entière, plus durs
+que Visa refusé et Place réservée, et la seule parade contre une légendaire. Une légendaire peut
+sortir de n'importe quelle caisse, pour n'importe quel duo (une par duo toutes confondues, 3 au
+plus, au moins une par course : règles de la rareté, la fiche est ensuite l'une des trois au
+hasard), se joue en plus du malus de l'étape, avec les mêmes limites qu'un malus (jamais sur la
+cible de son autre malus) et n'est arrêtée que par l'Assurance tous risques (l'Amulette et Retour
+à l'envoyeur s'arrêtent à l'épique). Leurs cas limites (`LEGENDARY_GUIDE`, « Les légendaires, le
+mode d'emploi ») sont affichés repliés sous les fiches : tout Voyage organisé, qui vaut pour chaque
+joueur sous Lune de miel, puis ce qui est propre à Lune de miel et à Circuit imposé (rôles en
+conflit avec un autre malus refusés 40 min avant le départ). Le futur moteur devra stocker les
+joueurs visés, les listes ordonnées définitives (rayures et remplaçants compris) ou les rôles
+imposés, annoncés 30 min avant le départ.
 
 ### Caisses (`app/services/crates.py`, page `/caisse`)
 
 Trois sortes (`malus.CRATE_KINDS`, source unique des chances et des textes) :
 
-| sorte | qui l'ouvre | commune | rare | légendaire |
-|---|---|---|---|---|
-| 📦 caisse de voyage (`voyage`) | chaque duo qui a joué l'étape (au moins une partie comptée) | 70 % | 24 % | 6 % |
-| 🏮 caisse de la revanche (`revanche`) | la lanterne rouge (dernier de l'étape parmi ceux qui ont joué), à la place de sa caisse de voyage | 50 % | 38 % | 12 % |
-| 🏛️ caisse du monument (`monument`) | chaque conquérant du monument, en plus de sa caisse | 0 % | 88 % | 12 % |
+| sorte | qui l'ouvre | commune | rare | épique | légendaire |
+|---|---|---|---|---|---|
+| 📦 caisse de voyage (`voyage`) | chaque duo qui a joué l'étape (au moins une partie comptée) | 60 % | 24 % | 10 % | 6 % |
+| 🏮 caisse de la revanche (`revanche`) | la lanterne rouge (dernier de l'étape parmi ceux qui ont joué), à la place de sa caisse de voyage | 40 % | 32 % | 16 % | 12 % |
+| 🏛️ caisse du monument (`monument`) | chaque conquérant du monument, en plus de sa caisse | 0 % | 70 % | 18 % | 12 % |
 
 Toutes les arrivées distribuent, sauf la dernière. Un duo qui n'a pas joué l'étape ne reçoit rien.
 
 - **Tirage** (côté serveur, `random.SystemRandom`) : la rareté selon les chances de la caisse, puis
-  une fiche au hasard dans cette rareté, chacune avec la même chance. Doublons permis, sauf la
-  légendaire. Sans quota (`games_per_day` à 0), Sac à dos lesté est retiré des caisses, sans
+  une fiche au hasard dans cette rareté, chacune avec la même chance. Doublons permis, sauf une
+  deuxième légendaire pour un même duo (deux duos peuvent tirer la même). Sans quota (`games_per_day` à 0), Sac à dos lesté est retiré des caisses, sans
   changer les chances des raretés. Le tapis (64 tuiles, la gagnante à l'indice 56, arrêt décalé
   de ±0,38 tuile) est tiré en même temps et figé en base : tous les écrans et « Revoir » montrent
   le même.
-- **Légendaire** : une par duo (même jouée ou défaussée : la part légendaire de ses caisses
-  suivantes passe aux rares, `rule` = `une_par_duo`) ; 3 au plus sur la course (ensuite sa part
-  passe aux rares partout, `plafond`) ; au moins une par course (si aucune n'est sortie, la toute
-  dernière caisse de la dernière tournée la donne, `garantie`). Aucun contrôle de classement : le
-  1er du général peut la tirer et la jouer.
+- **Légendaires** (règles de la rareté, pas d'une fiche) : une par duo, toutes confondues (même
+  jouée ou défaussée : la part légendaire de ses caisses suivantes passe aux épiques, `rule` =
+  `une_par_duo`) ; 3 au plus sur la course (ensuite leur part passe aux épiques partout,
+  `plafond`) ; au moins une par course (si aucune n'est sortie, la toute dernière caisse de la
+  dernière tournée en donne une, `garantie`, chances 0/0/0/100). Aucun contrôle de classement : le
+  1er du général peut en tirer une et la jouer. Les épiques n'ont ni plafond ni limite par duo.
+- **Révélation** : maintien de 4 s (`hold_ms`), 5 s pour une épique (`epic_hold_ms`), 6 s pour une
+  légendaire (`legendary_hold_ms`) ; `malus.CRATE_TIMING_MS`, exposé dans `crates.timing` du
+  catalogue et de `GET /api/crates` (`rules.timing`), sert aussi à `crates.hold_ms` (fin d'un essai,
+  attente après une vraie ouverture).
 - **Tournée** : une fois l'étape définitive, l'organisateur vérifie la lanterne rouge et les
   conquérants du monument proposés par le site (il peut les corriger d'après son classement
   d'étape corrigé), puis « Préparer les caisses » : les caisses dues sont scellées dans un ordre
@@ -384,13 +402,17 @@ Toutes les arrivées distribuent, sauf la dernière. Un duo qui n'a pas joué l'
   chances appliquées), `reel` (JSON, les clés du tapis), `win_index`, `stop_offset`,
   `target_team_id`, `played_stage`, `created_at`, `opened_at`, `resolved_at`, `announced_at`.
 - **Ordres de grandeur** (6 duos qui jouent tout, 5 étapes, donc 4 arrivées qui distribuent ;
-  m monuments conquis aux étapes 1 à 4) : 24 caisses de base (20 de voyage, 4 de la revanche),
-  plus m du monument, soit 24 à 28 fiches (environ 4 à 4,7 par duo, pour 4 malus jouables au
-  plus ; l'ancien système en distribuait environ 14). Avec les règles retenues (simulation,
-  300 000 courses) : 1,64 à 1,88 légendaire en moyenne (jamais 0, jamais 4 ; 1 dans 40 à 53 % des
-  courses, 3 dans 17 à 27 %), la garantie sert dans 11 à 19 % des courses, environ 15,9 communes
-  et 6,5 à 10,2 rares. Un duo a 27 à 31 % de chances de tirer la légendaire sur la course, et
-  73 à 78 % des légendaires vont à un duo qui n'est pas lanterne rouge au moment du tirage. La
-  légendaire reste moins probable que chaque rare dans toutes les caisses (caisse de voyage :
-  8,75 % par commune, 8 % par rare, 6 % pour la légendaire ; caisse de la revanche : 12,67 % par
-  rare, 12 % pour la légendaire).
+  m monuments conquis aux étapes 1 à 4, de 0 à 4) : 24 caisses de base (20 de voyage, 4 de la
+  revanche), plus m du monument, soit 24 à 28 fiches (environ 4 à 4,7 par duo, pour 4 malus
+  jouables au plus ; l'ancien système en distribuait environ 14). Avec les règles retenues
+  (simulation, 300 000 courses) : 1,64 à 1,88 légendaire en moyenne (jamais 0, jamais 4 ; 1 dans
+  40 à 53 % des courses, 3 dans 17 à 27 %), la garantie sert dans 11 à 19 % des courses ; 2,8 à
+  3,7 épiques par course (aucune dans 2 à 5 % des courses ; 3 à 5 caisses par course voient leur
+  part légendaire fermée et passée aux épiques), environ 13,5 communes et 6,0 à 8,8 rares. Un duo
+  a 27 à 31 % de chances de tirer une légendaire sur la course (chacune des trois à parts égales)
+  et 40 à 48 % de tirer au moins une épique ; 73 à 78 % des légendaires vont à un duo qui n'est
+  pas lanterne rouge au moment du tirage. Plus la rareté est haute, moins chaque fiche est
+  probable, dans toutes les caisses (caisse de voyage : 7,5 % par commune, 8,57 % sans Sac à dos
+  lesté, 8 % par rare, 3,33 % par épique, 2 % par légendaire ; caisse de la revanche : 10,67 % par
+  rare, 5,33 % par épique, 4 % par légendaire ; caisse du monument : 23,33 % par rare, 6 % par
+  épique, 4 % par légendaire).

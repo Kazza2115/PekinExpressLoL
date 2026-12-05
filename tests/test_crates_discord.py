@@ -63,18 +63,49 @@ async def test_round_message_lines_follow_the_opening_order():
     _assert_discord_limits(content, embeds)
 
 
-async def test_round_message_highlights_the_legendary_and_the_guarantee():
-    rows = [_crate(1, 3, "voyage", "voyage_organise"), _crate(2, 1, "voyage", "visa_refuse")]
+async def test_round_message_names_each_legendary_drawn_and_the_guarantee():
+    rows = [_crate(1, 3, "voyage", "lune_de_miel"), _crate(2, 1, "voyage", "visa_refuse")]
     content, embeds = crates.build_round_message(rows, TEAMS, STAGE, legendary_drawn=1, settings=make_settings())
-    assert content.endswith("2 fiches distribuées. 🌟 La légendaire **Voyage organisé** est tombée pour **Duo Vert** !")
-    assert "🗺️ **Voyage organisé** · 🌟 Légendaire" in embeds[0]["description"]
+    # Le nom de la fiche réellement tirée, pas celui d'une légendaire « par défaut »
+    assert content.endswith("2 fiches distribuées. 🌟 La légendaire **Lune de miel** pour **Duo Vert** !")
+    assert "💍 **Lune de miel** · 🌟 Légendaire" in embeds[0]["description"]
+    assert "Voyage organisé" not in content + embeds[0]["description"]
     assert embeds[0]["color"] == 0xE5B64D and embeds[0]["footer"]["text"].startswith("Légendaires sorties : 1/3 ·")
-    two = [_crate(1, 3, "voyage", "voyage_organise"), _crate(2, 1, "revanche", "voyage_organise")]
-    content, _ = crates.build_round_message(two, TEAMS, STAGE, legendary_drawn=2, settings=make_settings())
-    assert "La légendaire **Voyage organisé** est tombée 2 fois : pour **Duo Vert** et pour **Duo \\*Rouge\\*** !" in content
-    pity = [_crate(1, 2, "voyage", "voyage_organise", rule=crates.RULE_PITY)]
+    # Plusieurs légendaires dans la tournée : chacune avec son duo, au pluriel
+    two = [_crate(1, 3, "voyage", "voyage_organise"), _crate(2, 1, "revanche", "circuit_impose")]
+    content, embeds = crates.build_round_message(two, TEAMS, STAGE, legendary_drawn=2, settings=make_settings())
+    assert content.endswith(
+        "🌟 2 légendaires sont tombées : **Voyage organisé** pour **Duo Vert** et **Circuit imposé** pour **Duo \\*Rouge\\*** !"
+    )
+    assert embeds[0]["description"].split("\n") == [
+        "📦 **Duo Vert** → 🗺️ **Voyage organisé** · 🌟 Légendaire",
+        "🏮 **Duo \\*Rouge\\*** → 🚌 **Circuit imposé** · 🌟 Légendaire",
+    ]
+    same = [_crate(1, 3, "voyage", "voyage_organise"), _crate(2, 2, "voyage", "voyage_organise"),
+            _crate(3, 1, "monument", "lune_de_miel")]
+    content, _ = crates.build_round_message(same, TEAMS, STAGE, legendary_drawn=3, settings=make_settings())
+    assert ("🌟 3 légendaires sont tombées : **Voyage organisé** pour **Duo Vert**, **Voyage organisé** pour "
+            "**Duo\\_Bleu** et **Lune de miel** pour **Duo \\*Rouge\\*** !") in content
+    pity = [_crate(1, 2, "voyage", "circuit_impose", rule=crates.RULE_PITY)]
     content, _ = crates.build_round_message(pity, TEAMS, STAGE, legendary_drawn=1, settings=make_settings())
-    assert content.endswith("1 fiche distribuée. 🌟 La légendaire **Voyage organisé** est tombée pour **Duo\\_Bleu** (garantie) !")
+    assert content.endswith("1 fiche distribuée. 🌟 La légendaire **Circuit imposé** pour **Duo\\_Bleu** (garantie) !")
+    _assert_discord_limits(content, embeds)
+
+
+async def test_round_message_lists_the_epics():
+    rows = [_crate(1, 1, "voyage", "peage"), _crate(2, 2, "revanche", "siege_attribue")]
+    content, embeds = crates.build_round_message(rows, TEAMS, STAGE, legendary_drawn=0, settings=make_settings())
+    assert content.endswith("2 fiches distribuées. 💜 Épique : **Siège attribué** pour **Duo\\_Bleu**.")
+    assert embeds[0]["description"].split("\n")[1] == "🏮 **Duo\\_Bleu** → 🎫 **Siège attribué** · 💜 Épique"
+    assert embeds[0]["color"] == crates.COLOR_EPIC == 0xB465F0
+    both = [_crate(1, 3, "voyage", "voyage_organise"), _crate(2, 1, "voyage", "depaysement"),
+            _crate(3, 2, "monument", "assurance_tous_risques")]
+    content, embeds = crates.build_round_message(both, TEAMS, STAGE, legendary_drawn=1, settings=make_settings())
+    assert content.endswith(
+        "3 fiches distribuées. 🌟 La légendaire **Voyage organisé** pour **Duo Vert** ! 💜 Épiques : "
+        "**Dépaysement** pour **Duo \\*Rouge\\*** et **Assurance tous risques** pour **Duo\\_Bleu**."
+    )
+    assert embeds[0]["color"] == crates.COLOR_LEGENDARY  # l'or passe avant le violet
 
 
 async def test_round_message_stays_within_discord_limits():

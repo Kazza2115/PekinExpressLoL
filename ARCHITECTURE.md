@@ -61,7 +61,8 @@ Spécification complète : `docs/v2-course.md`. `Challenge.format` = `classic` (
   bans bravés (organisateur) ; `services/draw.py` applique les mêmes règles au tirage instantané.
 - `services/crates.py` + `api/routes_crates.py` : caisses de fiches malus (`MalusCrate`). Tournée
   par étape (préparation corrigeable, ordre tiré au sort, ouverture une par une), tirage côté
-  serveur (rareté puis fiche ; légendaire une par duo, 3 au plus, garantie), tapis figé en base,
+  serveur (rareté — commune, rare, épique, légendaire — puis fiche ; légendaires une par duo toutes
+  confondues, 3 au plus, garantie, leur part fermée passe aux épiques), tapis figé en base,
   mains publiques, récapitulatif Discord. Front : `static/js/caisse-stage.js` (scène réutilisable :
   démo de l'accueil et de `/regles`, page `/caisse`), `static/js/caisse.js`,
   `static/css/caisse.css`. Chances et textes : `services/malus.py` (`CRATE_KINDS`).

@@ -1,5 +1,6 @@
 """Caisses de fiches malus (`services.crates`) : tirage (pur), tapis, caisses dues, tournées,
-ouverture, règles de la légendaire (une par duo, plafond, garantie) et vues JSON."""
+ouverture, règles des légendaires (une par duo toutes confondues, plafond, garantie ; fermée, leur part
+passe aux épiques) et vues JSON."""
 
 from __future__ import annotations
 
@@ -16,14 +17,16 @@ from app.events import bus
 from app.services import crates, malus, race
 from tests.test_race_engine import STAGE_HOURS, T0, add_stages, after_all, at, game, make_team, race_challenge
 
-C, R, L = malus.RARITY_COMMON, malus.RARITY_RARE, malus.RARITY_LEGENDARY
+C, R, E, L = malus.RARITY_COMMON, malus.RARITY_RARE, malus.RARITY_EPIC, malus.RARITY_LEGENDARY
+LEGENDS = set(malus.LEGENDARY_KEYS)
 MIRACLE = [(10, 0, 10), (2, 2, 2)]  # victoire sans mourir avec 20 kills + assists : monument « miracle »
 NOW = after_all(3)  # les 3 étapes sont définitives
 
 
 class Always(random.Random):
     """Tirage truqué : `randrange` renvoie toujours la même valeur (99 : légendaire si elle est
-    ouverte ; 0 : commune, ou rare dans la caisse du monument). Le reste reste aléatoire (graine)."""
+    ouverte, épique sinon ; 0 : commune, ou rare dans la caisse du monument). Le reste (la fiche dans
+    la rareté, le tapis) reste aléatoire (graine)."""
 
     def __init__(self, value: int, seed: int = 7) -> None:
         super().__init__(seed)
@@ -106,10 +109,10 @@ def test_draw_follows_the_odds_and_cards_are_uniform_within_a_rarity():
             cards[key] += 1
         for rarity, pct in kind.odds:
             share = 100 * rarities[rarity] / draws
-            tolerance = 0.6 if rarity == L else 1.0
+            tolerance = 0.6 if rarity in (E, L) else 1.0
             assert abs(share - pct) <= tolerance, (kind.key, rarity, share)
         # Dans une rareté, toutes les fiches ont la même chance (doublons permis)
-        for rarity, expected, tolerance in ((C, 12.5, 1.5), (R, 100 / 3, 2.0)):
+        for rarity, expected, tolerance in ((C, 12.5, 1.5), (R, 100 / 3, 2.0), (E, 100 / 3, 3.5), (L, 100 / 3, 5.0)):
             if not rarities[rarity]:
                 continue
             for key in malus.card_pool(rarity):
@@ -120,9 +123,11 @@ def test_draw_follows_the_odds_and_cards_are_uniform_within_a_rarity():
 
 def test_draw_rarity_reads_the_cumulative_odds_in_rarity_order():
     odds = malus.effective_odds(malus.CRATE_TRAVEL)
-    assert [crates.draw_rarity(odds, Always(v)) for v in (0, 69, 70, 93, 94, 99)] == [C, C, R, R, L, L]
+    rolls = (0, 59, 60, 83, 84, 93, 94, 99)
+    assert [crates.draw_rarity(odds, Always(v)) for v in rolls] == [C, C, R, R, E, E, L, L]
     closed = malus.effective_odds(malus.CRATE_MONUMENT, legendary_open=False)
-    assert crates.draw_rarity(closed, Always(0)) == R and crates.draw_rarity(closed, Always(99)) == R
+    assert crates.draw_rarity(closed, Always(0)) == R and crates.draw_rarity(closed, Always(69)) == R
+    assert crates.draw_rarity(closed, Always(70)) == E and crates.draw_rarity(closed, Always(99)) == E
     assert crates.draw_rarity({L: 100}, Always(0)) == L
     with pytest.raises(crates.CrateError):
         crates.draw_rarity([(C, 50), (R, 40)], Always(0))
@@ -154,7 +159,7 @@ def test_build_reel(kind: str, legendary_open: bool, games_per_day: int):
         assert all(malus.get_card(key) is not None for key in reel)
         filler = reel[: malus.REEL_WIN_INDEX] + reel[malus.REEL_WIN_INDEX + 1 :]
         if not legendary_open:
-            assert malus.LEGENDARY_KEY not in filler
+            assert not LEGENDS & set(filler)
         if games_per_day <= 0:
             assert "sac_a_dos_leste" not in reel
     # Même graine, même tapis
@@ -162,27 +167,108 @@ def test_build_reel(kind: str, legendary_open: bool, games_per_day: int):
     assert crates.build_reel("peage", odds, random.Random(42), games_per_day) == first
 
 
-def test_build_reel_never_repeats_the_winner_next_to_itself_even_with_a_single_card():
-    # Remplissage 100 % légendaire (une seule fiche possible) : les voisines prennent d'autres fiches
-    reel, _ = crates.build_reel(malus.LEGENDARY_KEY, {L: 100}, Always(99))
+def test_build_reel_never_repeats_the_winner_next_to_itself_even_with_a_single_card(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # Remplissage 100 % légendaire : jamais deux voisines identiques
+    reel, _ = crates.build_reel("lune_de_miel", {L: 100}, Always(99))
+    assert all(a != b for a, b in zip(reel, reel[1:])) and set(reel) <= LEGENDS
+    assert reel[malus.REEL_WIN_INDEX] == "lune_de_miel"
+    # Une rareté à une seule fiche : les voisines prennent d'autres fiches
+    real_pool = malus.card_pool
+    monkeypatch.setattr(malus, "card_pool", lambda rarity, games_per_day=10: (
+        ["circuit_impose"] if rarity == L else real_pool(rarity, games_per_day)))
+    reel, _ = crates.build_reel("circuit_impose", {L: 100}, Always(99))
     assert all(a != b for a, b in zip(reel, reel[1:]))
-    assert reel[malus.REEL_WIN_INDEX] == malus.LEGENDARY_KEY
+    assert reel[malus.REEL_WIN_INDEX] == "circuit_impose" and reel.count("circuit_impose") > 1
 
 
 def test_draw_plan_rules():
     plan = crates.draw_plan("voyage", 1, 1, holders=[], drawn=0, last_distributing=2, others_sealed=3)
     assert plan.odds == list(malus.CRATE_KINDS[0].odds) and plan.rule is None and plan.legendary_open
     once = crates.draw_plan("revanche", 1, 1, holders=[1], drawn=1, last_distributing=2, others_sealed=0)
-    assert once.rule == crates.RULE_ONCE and once.odds == [(C, 50), (R, 50), (L, 0)] and not once.legendary_open
+    # Fermée pour ce duo : la part légendaire passe aux épiques
+    assert once.rule == crates.RULE_ONCE and once.odds == [(C, 40), (R, 32), (E, 28), (L, 0)] and not once.legendary_open
     assert once.filler == once.odds  # pas d'or sur le tapis d'un duo qui ne peut plus l'avoir
     cap = crates.draw_plan("monument", 2, 1, holders=[1, 3, 4], drawn=3, last_distributing=2, others_sealed=0)
-    assert cap.rule == crates.RULE_CAP and cap.odds == [(C, 0), (R, 100), (L, 0)]
+    assert cap.rule == crates.RULE_CAP and cap.odds == [(C, 0), (R, 70), (E, 30), (L, 0)]
+    # Plafond : fermé pour tous, même un duo qui n'en a jamais tiré
+    travel_cap = crates.draw_plan("voyage", 9, 1, holders=[1, 3, 4], drawn=3, last_distributing=2, others_sealed=2)
+    assert travel_cap.rule == crates.RULE_CAP and travel_cap.odds == [(C, 60), (R, 24), (E, 16), (L, 0)]
     pity = crates.draw_plan("voyage", 2, 2, holders=[], drawn=0, last_distributing=2, others_sealed=0)
-    assert pity.rule == crates.RULE_PITY and pity.guaranteed and pity.odds == [(C, 0), (R, 0), (L, 100)]
+    assert pity.rule == crates.RULE_PITY and pity.guaranteed and pity.odds == [(C, 0), (R, 0), (E, 0), (L, 100)]
     assert pity.filler == list(malus.CRATE_KINDS[0].odds)  # le tapis garde les chances de base
     # Pas de garantie avant la dernière caisse de la dernière tournée
     assert crates.draw_plan("voyage", 2, 2, holders=[], drawn=0, last_distributing=2, others_sealed=1).rule is None
     assert crates.draw_plan("voyage", 2, 1, holders=[], drawn=0, last_distributing=2, others_sealed=0).rule is None
+
+
+def _simulate_race(rng: random.Random, monuments: int = 1) -> list[tuple[int, str, str, str]]:
+    """Une course de 6 duos qui jouent tout, 4 arrivées qui distribuent (lanterne rouge au hasard,
+    `monuments` caisses du monument), tirée avec `draw_plan` et `draw_card` comme `open_next` :
+    [(duo, sorte, rareté, fiche)] dans l'ordre des ouvertures."""
+    opened: list[tuple[int, str, str, str]] = []
+    with_monument = set(rng.sample(range(1, 5), monuments))
+    for stage in range(1, 5):
+        last = rng.randrange(6)
+        sealed = [(team, "revanche" if team == last else "voyage") for team in range(6)]
+        if stage in with_monument:
+            sealed.append((rng.randrange(6), "monument"))
+        rng.shuffle(sealed)
+        for index, (team, kind) in enumerate(sealed):
+            legendary = [o for o in opened if o[2] == L]
+            plan = crates.draw_plan(kind, team, stage, holders=[o[0] for o in legendary], drawn=len(legendary),
+                                    last_distributing=4, others_sealed=len(sealed) - index - 1)
+            rarity, key = crates.draw_card(plan.odds, rng)
+            opened.append((team, kind, rarity, key))
+    return opened
+
+
+def test_simulated_races_follow_the_legendary_rules_and_the_documented_numbers():
+    """Course simulée (graine fixe) : 1 à 3 légendaires, jamais deux pour un duo (même deux fiches
+    différentes), les trois légendaires à parts égales ; ordres de grandeur de docs/v2-course.md
+    (1 monument : 25 caisses, 1,71 légendaire, 3,05 épiques, un duo sur 3,5 tire une légendaire)."""
+    rng = random.Random(20261205)
+    races = 3000
+    legendary_total = epic_total = teams_with_legendary = 0
+    per_card: Counter[str] = Counter()
+    for _ in range(races):
+        opened = _simulate_race(rng)
+        assert len(opened) == 25
+        legendary = [(team, key) for team, _kind, rarity, key in opened if rarity == L]
+        assert 1 <= len(legendary) <= malus.LEGENDARY_MAX
+        holders = [team for team, _ in legendary]
+        assert len(holders) == len(set(holders)), legendary  # une par duo, toutes légendaires confondues
+        assert all(key in LEGENDS for _, key in legendary)
+        legendary_total += len(legendary)
+        teams_with_legendary += len(set(holders))
+        epic_total += sum(1 for o in opened if o[2] == E)
+        per_card.update(key for _, key in legendary)
+    assert abs(legendary_total / races - 1.71) < 0.06, legendary_total / races
+    assert abs(epic_total / races - 3.05) < 0.15, epic_total / races
+    assert abs(teams_with_legendary / races / 6 - 0.284) < 0.015
+    for key in malus.LEGENDARY_KEYS:
+        assert abs(per_card[key] / legendary_total - 1 / 3) < 0.03, (key, per_card)
+
+
+def test_closed_legendary_goes_to_the_epics_only():
+    """Légendaire fermée (une par duo ou plafond) : seules les épiques gagnent sa part, au tirage."""
+    rng = random.Random(7)
+    draws = 30_000
+    for kind in malus.CRATE_KINDS:
+        plan = crates.draw_plan(kind.key, 1, 1, holders=[1], drawn=1, last_distributing=2, others_sealed=3)
+        counts = Counter(crates.draw_card(plan.odds, rng)[0] for _ in range(draws))
+        assert counts[L] == 0, kind.key
+        for rarity, pct in kind.odds:
+            expected = pct + kind.pct(L) if rarity == E else (0 if rarity == L else pct)
+            assert abs(100 * counts[rarity] / draws - expected) < 1.0, (kind.key, rarity, counts)
+
+
+def test_hold_ms_grows_with_the_rarity():
+    timing = malus.CRATE_TIMING_MS
+    assert [crates.hold_ms(r) for r in (C, R, E, L, None)] == [
+        timing["hold_ms"], timing["hold_ms"], timing["epic_hold_ms"], timing["legendary_hold_ms"], timing["hold_ms"]
+    ] == [4000, 4000, 5000, 6000, 4000]
 
 
 # --------------------------------------------------------------------------- #
@@ -343,7 +429,7 @@ def test_cancel_then_prepare_adds_only_the_missing_crates(session: Session, cour
 
 
 # --------------------------------------------------------------------------- #
-# Ouverture et règles de la légendaire
+# Ouverture et règles des légendaires
 # --------------------------------------------------------------------------- #
 def test_open_next_one_per_team_then_the_cap(session: Session, course):
     ids = course["ids"]
@@ -355,16 +441,19 @@ def test_open_next_one_per_team_then_the_cap(session: Session, course):
     got = [(p["crate"]["team"]["team_id"], p["crate"]["rarity"], p["crate"]["rule"], p["crate"]["number"]) for p in payloads]
     assert got == [
         (ids["bleu"], L, None, 1),
-        (ids["bleu"], R, crates.RULE_ONCE, 2),  # une par duo : sa part passe aux rares
+        (ids["bleu"], E, crates.RULE_ONCE, 2),  # une par duo : sa part passe aux épiques
         (ids["rouge"], L, None, 3),
         (ids["vert"], L, None, 4),  # la lanterne rouge (caisse de la revanche) la tire aussi
-        (ids["jaune"], R, crates.RULE_CAP, 5),  # 3 légendaires sorties : plafond
+        (ids["jaune"], E, crates.RULE_CAP, 5),  # 3 légendaires sorties : plafond
     ]
     first = payloads[0]
-    assert first["crate"]["card_key"] == malus.LEGENDARY_KEY and first["crate"]["reel"][56] == malus.LEGENDARY_KEY
-    assert first["crate"]["odds"] == [{"rarity": C, "pct": 70}, {"rarity": R, "pct": 24}, {"rarity": L, "pct": 6}]
-    assert payloads[1]["crate"]["odds"] == [{"rarity": C, "pct": 0}, {"rarity": R, "pct": 100}, {"rarity": L, "pct": 0}]
-    assert malus.LEGENDARY_KEY not in payloads[1]["crate"]["reel"]  # pas d'or sur son tapis
+    assert first["crate"]["card_key"] in LEGENDS and first["crate"]["reel"][56] == first["crate"]["card_key"]
+    assert first["crate"]["odds"] == [{"rarity": C, "pct": 60}, {"rarity": R, "pct": 24}, {"rarity": E, "pct": 10},
+                                      {"rarity": L, "pct": 6}]
+    assert payloads[1]["crate"]["odds"] == [{"rarity": C, "pct": 0}, {"rarity": R, "pct": 70}, {"rarity": E, "pct": 30},
+                                            {"rarity": L, "pct": 0}]
+    assert payloads[1]["crate"]["card_key"] in malus.card_pool(E)
+    assert not LEGENDS & set(payloads[1]["crate"]["reel"])  # pas d'or sur son tapis
     assert payloads[1]["hand"] == {"team_id": ids["bleu"], "count": 2, "limit": 2, "over": False}
     assert payloads[-1]["legendary"] == {"drawn": 3, "max": 3} and payloads[-1]["round"]["next"] is None
     assert payloads[-1]["round"]["opened"] == payloads[-1]["round"]["total"] == 5
@@ -411,7 +500,8 @@ def test_the_last_crate_of_the_race_guarantees_a_legendary(session: Session, cou
         seen.append((upcoming["guaranteed"], payload["crate"]["rarity"], payload["crate"]["rule"]))
     assert seen == [(False, C, None), (False, C, None), (True, L, crates.RULE_PITY)]
     last = crates.public_view(session, now=NOW)["history"][0]
-    assert last["card_key"] == malus.LEGENDARY_KEY and last["odds"][-1] == {"rarity": L, "pct": 100}
+    assert last["card_key"] in LEGENDS and last["odds"][-1] == {"rarity": L, "pct": 100}
+    assert [o["pct"] for o in last["odds"]] == [0, 0, 0, 100]
 
 
 def test_no_guarantee_once_a_legendary_is_out(session: Session, course):
@@ -490,7 +580,8 @@ def test_public_view(session: Session, course):
     current = view["round"]
     assert (current["opened"], current["total"]) == (2, 5) and current["next"]["team"]["team_id"] == ids["bleu"]
     assert current["next"]["legendary_open"] is False and current["next"]["rule"] == crates.RULE_ONCE
-    assert current["next"]["odds"] == [{"rarity": C, "pct": 0}, {"rarity": R, "pct": 100}, {"rarity": L, "pct": 0}]
+    assert current["next"]["odds"] == [{"rarity": C, "pct": 0}, {"rarity": R, "pct": 70}, {"rarity": E, "pct": 30},
+                                       {"rarity": L, "pct": 0}]
     sealed = [item for item in current["order"] if item["status"] == "sealed"]
     assert len(sealed) == 3 and all("rarity" not in item and "card_key" not in item and "reel" not in item for item in sealed)
     assert set(sealed[0]) == {"id", "seq", "stage_number", "city", "kind", "kind_name", "kind_emoji", "reason", "team", "status"}
@@ -501,7 +592,8 @@ def test_public_view(session: Session, course):
     assert view["recent"][0]["start_index"] == 5 and abs(view["recent"][0]["stop_offset"]) <= 0.38
     assert view["last_number"] == 2
     bleu = next(t for t in view["teams"] if t["team_id"] == ids["bleu"])
-    assert bleu["legendary_drawn"] is True and [c["card_key"] for c in bleu["hand"]] == [malus.LEGENDARY_KEY]
+    assert bleu["legendary_drawn"] is True and [c["rarity"] for c in bleu["hand"]] == [L]
+    assert bleu["hand"][0]["card_key"] in LEGENDS
     summary = view["history"][1]
     assert summary["team"] == {"team_id": ids["bleu"], "name": "Duo Bleu", "color": "#3b82f6", "members": ["Chloé", "David"]}
     assert (summary["kind"], summary["kind_name"], summary["kind_emoji"], summary["reason"]) == (

@@ -152,6 +152,36 @@ async function main() {
       writes: home.requests.slice(before).filter((r) => !r.startsWith('GET ') && !r.includes('/api/presence')),
       mode: await home.evaluate(() => document.querySelector('#malus .cx-stage').dataset.mode),
     };
+    // 3 ter. Le choix de la sorte (un habillage par sorte) et l'aperçu d'une épique, toujours sans écrire
+    const skins = {};
+    for (const kind of await home.evaluate(() => Array.from(document.querySelectorAll('#malus .cx-stage [data-cx-kind]')).map((b) => b.dataset.cxKind))) {
+      await home.click(`#malus .cx-stage [data-cx-kind="${kind}"]`);
+      skins[kind] = await home.evaluate(() => {
+        const s = document.querySelector('#malus .cx-stage');
+        return {
+          kind: s.dataset.kind, state: s.dataset.state, skin: s.querySelector('.cx-crate svg').dataset.skin,
+          pressed: Array.from(s.querySelectorAll('[data-cx-kind][aria-pressed="true"]')).map((b) => b.dataset.cxKind),
+          picked: Array.from(document.querySelectorAll('#malus .cx-kind.is-picked')).map((li) => li.dataset.kind),
+        };
+      });
+    }
+    result.homePicker = { skins, overflow: await overflowX(home), epic: null };
+    if (await home.$('#malus .cx-stage [data-cx-action="epic"]')) {
+      await home.click('#malus .cx-stage [data-cx-kind="monument"]');
+      await home.click('#malus .cx-stage [data-cx-action="epic"]');
+      await waitState(home, 'reveal', 15000, '#malus .cx-stage');
+      await home.waitForTimeout(300);
+      result.homePicker.epic = await home.evaluate(() => {
+        const s = document.querySelector('#malus .cx-stage');
+        return {
+          kind: s.dataset.kind, rarity: s.dataset.rarity, prize: !!s.querySelector('.cx-prize.is-epique'),
+          stamp: s.querySelector('.cx-stamp').textContent, pulse: !!s.querySelector('.cx-pulse'),
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      result.homePicker.epic.gate = await underGate(home, '#malus .cx-stage');
+    }
+    result.homePicker.writes = home.requests.slice(before).filter((r) => !r.startsWith('GET ') && !r.includes('/api/presence'));
     await home.context().close();
 
     // 4. Accueil projeté : la légendaire de démo tient dans sa scène

@@ -38,14 +38,21 @@ explique tout aux joueurs, avec les vraies dates et les vrais réglages.
   (podium de l'étape, classement général), récapitulatif des caisses après chaque tournée, puis le
   palmarès à la fin.
 - **Fiches malus** (catalogue `app/services/malus.py`, présentées sur l'accueil et `/regles`) :
-  12 fiches (10 pièges, 2 parades : 8 communes, 3 rares et 1 légendaire). À chaque arrivée sauf
-  la dernière, chaque duo qui a joué **ouvre sa caisse** en direct sur la page **Caisse**
-  (`/caisse`) : un tapis de fiches défile, ralentit et s'arrête sur la sienne (caisse de voyage
-  70/24/6 %, caisse de la revanche pour la lanterne rouge 50/38/12 %, caisse du monument en plus
-  pour son conquérant 0/88/12 %). Les fiches se jouent sur un autre duo avant l'étape suivante et
-  font jouer autrement plutôt que jouer moins (rôle interdit ou imposé, champion confisqué…). La
-  légendaire, **Voyage organisé**, que tout le monde peut tirer (une par duo, 3 au plus, au moins
-  une par course), choisit le champion d'un adversaire pour une partie. Le site tire les caisses
+  17 fiches (14 pièges, 3 parades : 8 communes, 3 rares, 3 épiques et 3 légendaires). À chaque
+  arrivée sauf la dernière, chaque duo qui a joué **ouvre sa caisse** en direct sur la page
+  **Caisse** (`/caisse`) : un tapis de fiches défile, ralentit et s'arrête sur la sienne (chances
+  commune/rare/épique/légendaire : caisse de voyage 60/24/10/6 %, caisse de la revanche pour la
+  lanterne rouge 40/32/16/12 %, caisse du monument en plus pour son conquérant 0/70/18/12 %). Les
+  fiches se jouent sur un autre duo avant l'étape suivante et font jouer autrement plutôt que
+  jouer moins (rôle interdit ou imposé, champion confisqué…). Les épiques serrent la vis
+  (**Dépaysement** : le rôle préféré de chacun interdit ; **Siège attribué** : un rôle imposé à un
+  joueur ; **Assurance tous risques** : la seule parade contre une légendaire). Les trois
+  légendaires, que tout le monde peut tirer (une par duo toutes confondues, 3 au plus, au moins
+  une par course ; ensuite leur part passe aux épiques), imposent à un adversaire ses champions
+  ou ses rôles : **Voyage organisé** (le champion d'un joueur pour une partie), **Lune de miel**
+  (le champion des deux joueurs pour une partie) et **Circuit imposé** (un rôle à chacun pour 2
+  parties). En moyenne sur une course de 6 duos : 24 à 28 caisses, 1,6 à 1,9 légendaire et 2,8 à
+  3,7 épiques (docs/v2-course.md § 11). Le site tire les caisses
   et tient les mains, qui sont publiques ; l'organisateur annonce et contrôle les fiches jouées à
   la main : le moteur des effets reste à écrire.
 

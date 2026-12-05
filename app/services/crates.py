@@ -9,13 +9,15 @@ Règles (chances et textes : `services.malus`, `CRATE_KINDS`, source unique des 
   le monument (il peut les corriger d'après son classement d'étape corrigé) ; les caisses dues qui
   manquent sont scellées dans un ordre d'ouverture tiré au sort (`seq`). `due_key` rend la préparation
   idempotente. Une seule tournée à la fois.
-- Ouverture (`open_next`) : une par une, dans l'ordre ; la rareté puis la fiche (même chance pour
-  chaque fiche de la rareté, doublons permis) sont tirées ici avec `random.SystemRandom`, et le tapis
+- Ouverture (`open_next`) : une par une, dans l'ordre ; la rareté (commune, rare, épique, légendaire)
+  puis la fiche (même chance pour chaque fiche de la rareté, doublons permis) sont tirées ici avec `random.SystemRandom`, et le tapis
   est figé en base. Une caisse ouverte est acquise : jamais de nouveau tirage. Garde « id attendu »
   contre le double clic et les deux onglets.
-- Légendaire : une par duo (même jouée ou défaussée), `LEGENDARY_MAX` au plus sur la course (ensuite
-  sa part passe aux rares), et au moins une : la toute dernière caisse de la dernière tournée la donne
-  si aucune n'est sortie avant. Aucun contrôle de classement : le 1er du général la tire et la joue.
+- Légendaires (règles de la rareté, pas d'une fiche : il y en a trois, tirées au hasard dans la
+  rareté) : une par duo sur la course, toutes confondues (même jouée ou défaussée), `LEGENDARY_MAX` au
+  plus sur la course (fermée, sa part passe aux épiques), et au moins une : la toute dernière caisse
+  de la dernière tournée en donne une si aucune n'est sortie avant. Aucun contrôle de classement : le
+  1er du général en tire et en joue. Les épiques n'ont ni plafond ni limite par duo.
 - Mains publiques : en main, jouée ou défaussée (`set_status`, registre tenu par l'organisateur ; les
   effets des fiches restent contrôlés à la main). `cancel_round` retire les caisses non ouvertes.
 - Événements `crates_ready`, `crate_opened` (tapis compris), `crate_updated`, `crates_cancelled` ;
@@ -71,6 +73,7 @@ HISTORY_LIMIT = 100
 RECENT_LIMIT = 10
 NEXT_START_WARNING = timedelta(hours=2)
 COLOR_LEGENDARY = 0xE5B64D
+COLOR_EPIC = 0xB465F0
 UNKNOWN_COLOR = "#8b93a7"
 
 NOT_RACE = "Les caisses n'existent qu'en course par étapes."
@@ -94,7 +97,7 @@ TRIAL_LEAD_MS = 2500
 TRIAL_EXTRA_HOLD_MS = 4000
 REEL_MS = sum(malus.CRATE_TIMING_MS[k] for k in ("intro_ms", "roll_ms", "settle_ms"))  # caisse, tapis, arrêt
 
-C, R, L = malus.RARITY_COMMON, malus.RARITY_RARE, malus.RARITY_LEGENDARY
+C, R, E, L = malus.RARITY_COMMON, malus.RARITY_RARE, malus.RARITY_EPIC, malus.RARITY_LEGENDARY
 RARITY_ORDER: tuple[str, ...] = tuple(malus.RARITY_LABELS)
 
 # Les actions lisent puis réécrivent les caisses : une à la fois
@@ -127,7 +130,7 @@ Odds = Sequence[tuple[str, int]] | Mapping[str, int]
 
 
 def _odds_pairs(odds: Odds) -> list[tuple[str, int]]:
-    """Chances dans l'ordre commune, rare, légendaire (raretés absentes : 0)."""
+    """Chances dans l'ordre commune, rare, épique, légendaire (raretés absentes : 0)."""
     values = dict(odds.items()) if isinstance(odds, Mapping) else dict(odds)
     unknown = set(values) - set(RARITY_ORDER)
     if unknown:
@@ -136,7 +139,7 @@ def _odds_pairs(odds: Odds) -> list[tuple[str, int]]:
 
 
 def draw_rarity(odds: Odds, rng: random.Random | None = None) -> str:
-    """Rareté tirée : un nombre de 0 à 99, puis le cumul dans l'ordre commune, rare, légendaire."""
+    """Rareté tirée : un nombre de 0 à 99, puis le cumul dans l'ordre commune, rare, épique, légendaire."""
     rng = rng if rng is not None else _SYSTEM_RNG
     pairs = _odds_pairs(odds)
     if sum(pct for _, pct in pairs) != 100 or any(pct < 0 for _, pct in pairs):
@@ -155,8 +158,8 @@ def draw_card(odds: Odds, rng: random.Random | None = None, games_per_day: int =
     rng = rng if rng is not None else _SYSTEM_RNG
     rarity = draw_rarity(odds, rng)
     pool = malus.card_pool(rarity, games_per_day)
-    if not pool:  # défensif : une rareté vide se replie sur rare, puis commune
-        for fallback in (R, C):
+    if not pool:  # défensif : une rareté vide se replie sur celles en dessous (épique, rare, commune)
+        for fallback in (*reversed(RARITY_ORDER[: RARITY_ORDER.index(rarity)]), R, C):
             pool = malus.card_pool(fallback, games_per_day)
             if pool:
                 rarity = fallback
@@ -191,7 +194,7 @@ def build_reel(
             options = [
                 k for rarity, pct in pairs if pct > 0 for k in malus.card_pool(rarity, games_per_day) if k not in forbidden
             ] or [
-                k for k in malus.card_pool(C, games_per_day) + malus.card_pool(R, games_per_day) if k not in forbidden
+                k for rarity in (C, R, E) for k in malus.card_pool(rarity, games_per_day) if k not in forbidden
             ]
             key = rng.choice(options)
         reel.append(key)
@@ -225,7 +228,7 @@ def draw_plan(
 ) -> DrawPlan:
     """Chances d'une caisse au moment de l'ouvrir.
 
-    `holders` : duos qui ont déjà tiré la légendaire ; `drawn` : légendaires sorties sur la course ;
+    `holders` : duos qui ont déjà tiré une légendaire ; `drawn` : légendaires sorties sur la course ;
     `last_distributing` : dernière étape qui distribue ; `others_sealed` : autres caisses encore
     scellées dans la tournée de cette caisse.
     """
@@ -238,8 +241,9 @@ def draw_plan(
         and stage_number == last_distributing
         and others_sealed == 0
     ):
-        # Garantie : le tapis garde les chances de base de la sorte (de l'or y passe)
-        return DrawPlan(odds=[(C, 0), (R, 0), (L, 100)], filler=base, rule=RULE_PITY, guaranteed=True)
+        # Garantie : l'une des légendaires ; le tapis garde les chances de base de la sorte (de l'or y passe)
+        pity = [(rarity, 100 if rarity == L else 0) for rarity in RARITY_ORDER]
+        return DrawPlan(odds=pity, filler=base, rule=RULE_PITY, guaranteed=True)
     if malus.LEGENDARY_ONCE_PER_TEAM and team_id in set(holders):
         closed = malus.effective_odds(kind, legendary_open=False)
         return DrawPlan(odds=closed, filler=closed, rule=RULE_ONCE)
@@ -350,7 +354,7 @@ def _is_legendary(row: MalusCrate) -> bool:
 
 
 def _legendary_holders(rows: Sequence[MalusCrate]) -> list[int]:
-    """Duos qui ont tiré la légendaire, dans l'ordre des ouvertures."""
+    """Duos qui ont tiré une légendaire (n'importe laquelle), dans l'ordre des ouvertures."""
     opened = sorted((r for r in rows if _is_legendary(r)), key=lambda r: r.number or 0)
     return list(dict.fromkeys(int(r.team_id) for r in opened))
 
@@ -946,9 +950,14 @@ def open_next(
 
 
 def hold_ms(rarity: str | None) -> int:
-    """Maintien de la révélation (ms) : plus long pour une légendaire (comme sur la page /caisse)."""
+    """Maintien de la révélation (ms) : plus long pour une épique, plus encore pour une légendaire
+    (comme sur la page /caisse)."""
     timing = malus.CRATE_TIMING_MS
-    return timing["legendary_hold_ms"] if rarity == L else timing["hold_ms"]
+    if rarity == L:
+        return timing["legendary_hold_ms"]
+    if rarity == E:
+        return timing["epic_hold_ms"]
+    return timing["hold_ms"]
 
 
 def _last_trial_end() -> datetime | None:
@@ -1188,7 +1197,7 @@ def build_round_message(
     settings: Settings | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """(texte, cartes) du récapitulatif d'une tournée : une ligne par caisse, dans l'ordre d'ouverture,
-    la légendaire mise en avant."""
+    les légendaires mises en avant (le nom de chaque fiche tirée), puis les épiques."""
     settings = settings if settings is not None else get_settings()
     ordered = sorted(rows, key=lambda r: (r.seq, r.id or 0))
     city = wheel._md_escape(stage.city or f"Étape {stage.number}")  # noqa: SLF001
@@ -1197,37 +1206,45 @@ def build_round_message(
         team = teams.get(team_id)
         return wheel._md_escape(getattr(team, "name", None) or f"Duo {team_id}")  # noqa: SLF001
 
+    def card_name(row: MalusCrate) -> str:
+        card = malus.get_card(row.card_key)
+        return wheel._md_escape(card.name if card is not None else str(row.card_key))  # noqa: SLF001
+
+    def won(row: MalusCrate) -> str:
+        pity = " (garantie)" if row.rule == RULE_PITY else ""
+        return f"**{card_name(row)}** pour **{team_name(row.team_id)}**{pity}"
+
     count = len(ordered)
     content = (
         f"📦 **Les caisses de {city} sont ouvertes** (étape {stage.number}) : "
         f"{count} fiche{'s' if count > 1 else ''} distribuée{'s' if count > 1 else ''}."
     )
     legendary = [r for r in ordered if r.rarity == L]
-    legendary_card = malus.get_card(malus.LEGENDARY_KEY)
-    legendary_name = legendary_card.name if legendary_card is not None else "Voyage organisé"
-    if legendary:
-        pity = " (garantie)" if any(r.rule == RULE_PITY for r in legendary) else ""
-        if len(legendary) == 1:
-            content += f" 🌟 La légendaire **{legendary_name}** est tombée pour **{team_name(legendary[0].team_id)}**{pity} !"
-        else:
-            winners = _french_and([f"pour **{team_name(r.team_id)}**" for r in legendary])
-            content += f" 🌟 La légendaire **{legendary_name}** est tombée {len(legendary)} fois : {winners}{pity} !"
+    epic = [r for r in ordered if r.rarity == E]
+    if len(legendary) == 1:
+        content += f" 🌟 La légendaire {won(legendary[0])} !"
+    elif legendary:
+        content += f" 🌟 {len(legendary)} légendaires sont tombées : {_french_and([won(r) for r in legendary])} !"
+    if epic:
+        content += f" 💜 Épique{'s' if len(epic) > 1 else ''} : {_french_and([won(r) for r in epic])}."
     lines = []
     for row in ordered:
         kind = malus.get_crate_kind(row.kind)
         emoji = kind.emoji if kind is not None else "📦"
         card = malus.get_card(row.card_key)
+        icon = card.emoji if card is not None else "🃏"
         if row.rarity == L:
-            prize = f"{card.emoji if card else '🗺️'} **{card.name if card else legendary_name}** · 🌟 Légendaire"
+            prize = f"{icon} **{card_name(row)}** · 🌟 Légendaire"
+        elif row.rarity == E:
+            prize = f"{icon} **{card_name(row)}** · 💜 Épique"
         else:
-            label = card.name if card is not None else str(row.card_key)
-            prize = f"{card.emoji if card else '🃏'} {label} · {str(row.rarity or '').lower()}"
+            prize = f"{icon} {card_name(row)} · {str(row.rarity or '').lower()}"
         lines.append(f"{emoji} **{team_name(row.team_id)}** → {prize}")
     embed = {
         "title": f"📦 Les caisses de {stage.city or f'Étape {stage.number}'}",
         "url": share_link("/caisse", settings),
         "description": "\n".join(lines) or "Aucune caisse ouverte.",
-        "color": COLOR_LEGENDARY if legendary else notifications.COLOR_DRAW,
+        "color": COLOR_LEGENDARY if legendary else COLOR_EPIC if epic else notifications.COLOR_DRAW,
         "footer": {"text": f"Légendaires sorties : {legendary_drawn}/{malus.LEGENDARY_MAX} · {notifications.FOOTER_TEXT}"},
     }
     return notifications.truncate(content), fit_embeds([embed])

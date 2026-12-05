@@ -11,7 +11,10 @@
 //  - timing : horaire d'un essai (data.trialCrate, payload du serveur) vu par des pages à différentes
 //    heures du serveur (data.trialClock) : départ, fin, retard, périmé ;
 //  - holds : fin du maintien avant l'ouverture suivante (data.holds : vraie caisse ou essai, en retard
-//    ou non).
+//    ou non) ;
+//  - skins : la caisse dessinée pour chaque sorte (voyage, revanche, monument, sorte inconnue), vraie et
+//    d'essai, avec une étiquette hostile ; rarity : maintien par rareté, lignes de chances (catalogue et
+//    défaut), noms courts des sortes, aperçus forcés (épique, légendaires) de la démo.
 // Usage : node caisse_stage_harness.js <caisse-stage.js> < data.json
 'use strict';
 const path = require('path');
@@ -99,7 +102,20 @@ process.stdin.on('end', () => {
     }
     bad = bad.slice(0, 5);
     const forced = CS.demoCrate(cards, kind, { rng, force: 'légendaire' });
-    demo[kind.key] = { counts, keyCounts, bad, forced: { rarity: forced.rarity, card_key: forced.card_key, winner: forced.reel[56] } };
+    const epic = CS.demoCrate(cards, kind, { rng, force: 'épique' });
+    // Aperçu « Voir une légendaire » : chacune des légendaires du catalogue peut sortir
+    const legendKeys = {};
+    for (let i = 0; i < 300; i += 1) {
+      const k = CS.demoCrate(cards, kind, { rng, force: 'légendaire' }).card_key;
+      legendKeys[k] = (legendKeys[k] || 0) + 1;
+    }
+    demo[kind.key] = {
+      counts, keyCounts, bad, legendKeys,
+      forced: { rarity: forced.rarity, card_key: forced.card_key, winner: forced.reel[56] },
+      epic: { rarity: epic.rarity, card_key: epic.card_key, winner: epic.reel[56], bad: epic.reel.length !== 64 },
+      odds: kind.odds,
+      oddsMini: CS.oddsMiniHtml(kind.odds),
+    };
   });
   const noQuota = CS.demoCrate(cards, kinds[0], { rng, gamesPerDay: 0, force: 'commune' });
   const noQuotaKeys = new Set();
@@ -133,5 +149,19 @@ process.stdin.on('end', () => {
       empty: CS.trialTiming(null, 0, T),
     },
     holds: (data.holds || []).map((h) => CS.queueHoldEnd(h)),
+    skins: ['voyage', 'revanche', 'monument', 'inconnue'].map((kind) => ({
+      kind,
+      svg: CS.crateSvg(3, kind, '<b>N° 009</b>', false),
+      trial: CS.crateSvg(4, kind, CS.TRIAL.label, true),
+    })),
+    skinKeys: Object.keys(CS.SKINS),
+    rarity: {
+      order: CS.RARITIES,
+      hold: Object.fromEntries(['commune', 'rare', 'épique', 'légendaire', 'inconnue'].map((r) => [r, CS.holdMs(r, T)])),
+      holdNoEpic: CS.holdMs('épique', { hold_ms: 4000, legendary_hold_ms: 6000 }),
+      defaultOdds: CS.demoCrate(cards, null, { rng }).odds,
+      defaultMini: CS.oddsMiniHtml(null),
+      short: kinds.map((k) => CS.kindShort(k.name)),
+    },
   }) + '\n');
 });

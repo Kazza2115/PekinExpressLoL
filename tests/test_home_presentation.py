@@ -233,7 +233,7 @@ def test_sections_render_every_malus_card(page: str):
     html = out["sections"]["malus"]
     assert 'id="rg-malus-title"' in html and "Les fiches malus" in html
     cards = catalogue["malus"]["cards"]
-    assert html.count('<article class="mc-card') == len(cards) == len(malus.CARDS) == 12
+    assert html.count('<article class="mc-card') == len(cards) == len(malus.CARDS) == 17
     for card in cards:
         for field in ("name", "tagline", "effect", "duration", "penalty", "check_label"):
             assert _esc(card[field]) in html, (card["key"], field)
@@ -264,13 +264,16 @@ def test_sections_render_every_malus_card(page: str):
     for card in cards:
         body = _between(html, f'aria-labelledby="mc-{card["key"].replace("_", "-")}">', "</article>")
         assert ("mc-foot" in body) is (card["kind"] != malus.KIND_PROTECTION), card["key"]
-    # La légendaire ne se riposte pas, et le joueur visé déclare ses champions non possédés
-    assert "riposter jusqu’au départ, sauf contre la légendaire." in out["sections"]["steps"]
-    assert "les champions que vous ne possédez pas" in out["sections"]["oneliner"]
+    # Une légendaire ne se riposte qu'avec l'Assurance tous risques, et le joueur visé déclare ses
+    # champions non possédés
+    assert ("riposter jusqu’au départ, et contre une légendaire seulement avec la fiche Assurance tous risques."
+            in out["sections"]["steps"])
+    assert "(et les champions que vous ne possédez pas, si une légendaire vous en impose)" in out["sections"]["oneliner"]
+    assert "la légendaire" not in json.dumps(out, ensure_ascii=False)
 
 
 def _count(n: int, label: str) -> str:
-    """Même accord que countLabel (race-sections.js) : « 1 légendaire », « 8 communes », « 10 malus »."""
+    """Même accord que countLabel (race-sections.js) : « 3 légendaires », « 8 communes », « 14 malus »."""
     word = label.lower()
     return f"{n} {word}s" if n >= 2 and not word.endswith(("s", "x")) else f"{n} {word}"
 
@@ -282,14 +285,19 @@ def test_sections_legendary_card_chips_and_guide():
     out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
                    "kickers": True, "maxPlayers": 12})
     html = out["sections"]["malus"]
-    # Classe de rareté sûre malgré l'accent : « légendaire » → is-legendaire, et rien d'autre qu'ASCII
+    # Classe de rareté sûre malgré l'accent : « épique » → is-epique, « légendaire » → is-legendaire
     classes = re.findall(r'<article class="mc-card ([^"]+)"', html)
     assert len(classes) == len(data["cards"]) and all(re.fullmatch(r"[a-z0-9 -]+", c) for c in classes)
-    assert sum("is-legendaire" in c for c in classes) == 1
-    assert classes[-1] == "is-legendaire is-malus"  # la légendaire ferme la grille
-    legendary = next(card for card in data["cards"] if card["rarity"] == malus.RARITY_LEGENDARY)
-    assert '<article class="mc-card is-legendaire is-malus" role="listitem" aria-labelledby="mc-voyage-organise">' in html
-    assert f'<span class="mc-rarity">{_esc(legendary["rarity_label"])}</span>' in html
+    assert sum("is-legendaire" in c for c in classes) == 3 and sum("is-epique" in c for c in classes) == 3
+    assert classes[-3:] == ["is-legendaire is-malus"] * 3  # les légendaires ferment la grille
+    assert classes[-6:-3] == ["is-epique is-malus", "is-epique is-malus", "is-epique is-protection"]
+    for key in malus.LEGENDARY_KEYS:
+        slug = key.replace("_", "-")
+        assert f'<article class="mc-card is-legendaire is-malus" role="listitem" aria-labelledby="mc-{slug}">' in html
+    legendary = [card for card in data["cards"] if card["rarity"] == malus.RARITY_LEGENDARY]
+    epic = next(card for card in data["cards"] if card["rarity"] == malus.RARITY_EPIC)
+    assert f'<span class="mc-rarity">{_esc(legendary[0]["rarity_label"])}</span>' in html
+    assert '<span class="mc-rarity">Épique</span>' in html and epic["rarity_label"] == "Épique"
     # Une puce par rareté, dans l'ordre du catalogue, et une puce par sorte (pièges, parades)
     chips = re.findall(r'<span class="chip chip-lg mc-chip is-([a-z0-9-]+)">([^<]+)</span>', html)
     labels = data["labels"]["rarity"]
@@ -297,18 +305,39 @@ def test_sections_legendary_card_chips_and_guide():
                 for key in data["order"]["rarity"]]
     assert [(slug, text) for slug, text in chips] == [
         (key.replace("é", "e"), text) for key, text in expected
-    ] == [("commune", "8 communes"), ("rare", "3 rares"), ("legendaire", "1 légendaire")]
-    # Le total en neutre : la légendaire reste la seule puce dorée
-    assert '<span class="chip chip-lg">12 fiches</span>' in html and "chip-gold" not in _between(html, '<div class="mc-count">', "</div>")
-    assert '<span class="chip chip-lg">10 malus · 2 protections</span>' in html
-    # Mode d'emploi de la légendaire : replié sous la grille, chaque question et sa réponse
+    ] == [("commune", "8 communes"), ("rare", "3 rares"), ("epique", "3 épiques"), ("legendaire", "3 légendaires")]
+    # Le total en neutre : les légendaires gardent la seule puce dorée
+    assert '<span class="chip chip-lg">17 fiches</span>' in html and "chip-gold" not in _between(html, '<div class="mc-count">', "</div>")
+    assert '<span class="chip chip-lg">14 malus · 3 protections</span>' in html
+    # Mode d'emploi des légendaires : replié sous la grille, leurs emojis, chaque question et sa réponse
     guide = _between(html, '<details class="mc-guide is-legendaire">', "</details>")
     assert html.index('<div class="mc-grid"') < html.index('<details class="mc-guide')
+    assert html.count('<details class="mc-guide') == 1
     assert "<details" in html and " open" not in guide.split(">")[0]
-    assert _esc(data["legendary"]["title"]) in guide and _esc(legendary["emoji"]) in guide
+    assert _esc(data["legendary"]["title"]) in guide
+    emojis = " ".join(card["emoji"] for card in legendary)
+    assert f'<span class="mc-guide-emoji" aria-hidden="true">{_esc(emojis)}</span>' in guide
+    assert '<span class="mc-guide-rarity">Légendaire</span>' in guide
     assert guide.count("<li>") == len(data["legendary"]["rules"]) == len(malus.LEGENDARY_GUIDE)
     for rule in data["legendary"]["rules"]:
         assert f'<li><strong>{_esc(rule["title"])}</strong> : {_esc(rule["text"])}</li>' in guide
+
+
+@pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
+def test_sections_guide_follows_the_legendaries_of_the_catalogue():
+    """Le mode d'emploi s'affiche dès qu'une légendaire est au catalogue (ses emojis seulement), et
+    l'ancienne forme du catalogue (`legendary.key`, une seule clé) marche encore."""
+    catalogue = race_catalogue()
+    data = catalogue["malus"]
+    data["cards"] = [card for card in data["cards"] if card["key"] != "lune_de_miel"]
+    html = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                    "kickers": True, "maxPlayers": 12})["sections"]["malus"]
+    assert '<span class="mc-guide-emoji" aria-hidden="true">🗺️ 🚌</span>' in html
+    data["legendary"].pop("keys")
+    data["legendary"]["key"] = "circuit_impose"
+    html = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                    "kickers": True, "maxPlayers": 12})["sections"]["malus"]
+    assert '<span class="mc-guide-emoji" aria-hidden="true">🚌</span>' in html
 
 
 @pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
@@ -320,11 +349,17 @@ def test_sections_without_the_legendary_card_hide_its_chip_and_guide():
                    "kickers": True, "maxPlayers": 12})
     html = out["sections"]["malus"]
     assert "mc-guide" not in html and "is-legendaire" not in html and "légendaire</span>" not in html
-    assert html.count('<article class="mc-card') == len(data["cards"]) == 11
-    assert "11 fiches" in out["stats"] and "malus : 9\u00a0pièges, 2\u00a0parades" in out["stats"]
+    assert html.count('<article class="mc-card') == len(data["cards"]) == 14
+    assert "14 fiches" in out["stats"] and "malus : 11\u00a0pièges, 3\u00a0parades" in out["stats"]
     # Sans légendaire au catalogue, la riposte n'a pas d'exception
     assert "riposter jusqu’au départ." in out["sections"]["steps"] and "légendaire" not in out["sections"]["steps"]
     assert "ne possédez pas" not in out["sections"]["oneliner"]
+    # Légendaires sans leur parade au catalogue : jamais de riposte contre elles
+    catalogue = race_catalogue()
+    catalogue["malus"]["cards"] = [c for c in catalogue["malus"]["cards"] if c["key"] != "assurance_tous_risques"]
+    out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
+                   "kickers": True, "maxPlayers": 12})
+    assert "riposter jusqu’au départ, sauf contre une légendaire." in out["sections"]["steps"]
 
 
 @pytest.mark.skipif(NODE is None, reason="node introuvable : test du front ignoré")
@@ -338,19 +373,22 @@ def test_sections_kind_chip_follows_the_catalogue_order():
                    "kickers": True, "maxPlayers": 12})
     html = out["sections"]["malus"]
     assert re.findall(r'<h3 class="mc-name" id="[^"]+">(.*?)</h3>', html)[0] == _esc(malus.get_card("amulette").name)
-    assert '<span class="chip chip-lg">10 malus · 2 protections</span>' in html
+    assert '<span class="chip chip-lg">14 malus · 3 protections</span>' in html
 
 
 def test_presentation_css_follows_the_catalogue():
-    """La grille des fiches tombe juste (pas de case vide) et la légendaire se distingue, sans
-    animation pour qui la refuse."""
+    """Chaque rareté du catalogue a sa couleur (classes sans accent), et les légendaires se distinguent,
+    sans animation pour qui la refuse. (17 fiches : un nombre premier, la grille ne peut plus tomber
+    juste ; elle garde au plus 4 colonnes.)"""
     css = (STATIC / "css" / "presentation.css").read_text(encoding="utf-8")
     columns = [int(n) for n in re.findall(r"\.mc-grid \{ grid-template-columns: repeat\((\d+),", css)]
-    assert columns and all(len(malus.CARDS) % n == 0 for n in columns), columns
+    assert columns and all(2 <= n <= 4 for n in columns), columns
+    for rarity in ("rare", "epique", "legendaire"):
+        assert f".mc-card.is-{rarity}" in css and f".mc-chip.is-{rarity}" in css, rarity
     assert ".mc-card.is-legendaire {" in css and ".mc-card.is-legendaire::after" in css
     reduced = css[css.index("@media (prefers-reduced-motion: reduce)"):]
     assert ".mc-card.is-legendaire::after { animation: none" in reduced
-    # Le mode présentation garde le cadre or de la légendaire
+    # Le mode présentation garde le cadre or des légendaires
     assert ".is-present .mc-card:not(.is-legendaire) { border-color" in css
 
 
@@ -383,7 +421,7 @@ def test_sections_escape_the_catalogue_text():
     assert "<img" not in out["stats"]
     # Rareté hostile : la classe CSS reste un mot sûr ; le mode d'emploi est échappé lui aussi
     assert re.findall(r'<article class="mc-card ([^"]+)"', out["sections"]["malus"])[0] == "is-img-src-x-onerror-alert-1 is-img-src-x-onerror-alert-1"
-    guide_cards = [card for card in data["cards"] if card["key"] == data["legendary"]["key"]]
+    guide_cards = [card for card in data["cards"] if card["key"] in data["legendary"]["keys"]]
     assert guide_cards and "mc-guide" in out["sections"]["malus"]
 
 
@@ -413,7 +451,7 @@ def test_sections_malus_summary_blank_game_and_labels():
     assert html.count(_esc(data["blank_game"])) == 1
     # Libellés : « Quand la jouer » pour les protections, intitulé propre à l'Auto-stop
     protections = [card for card in data["cards"] if card["kind"] == malus.KIND_PROTECTION]
-    assert html.count("Quand la jouer") == len(protections) == 2
+    assert html.count("Quand la jouer") == len(protections) == 3
     auto_stop = malus.get_card("auto_stop")
     assert auto_stop is not None and auto_stop.penalty_label == "À savoir"
     assert "À savoir" in html
@@ -506,17 +544,20 @@ def test_malus_section_has_the_crate_demo(page: str):
     html = out["sections"]["malus"]
     assert html.count('<div class="cx-demo" data-caisse-demo>') == 1
     assert html.count('<div class="cx-demo-stage"></div>') == 1
-    # Après la note sur la partie blanche, avant la grille des fiches (toujours 12)
+    # Après la note sur la partie blanche, avant la grille des fiches (toujours 17)
     assert html.index("mc-blank") < html.index("cx-demo") < html.index('<div class="mc-grid"')
-    assert html.count('<article class="mc-card') == len(malus.CARDS) == 12
+    assert html.count('<article class="mc-card') == len(malus.CARDS) == 17
     demo = _between(html, '<div class="cx-demo"', '<div class="mc-grid"')
     assert '<h3 class="cx-demo-title">La caisse Fret Express</h3>' in demo
     assert ('<span class="rg-kicker">Comment on gagne une fiche</span>' in demo) is (page == "home")
     assert demo.count('<li class="cx-kind"') == len(malus.CRATE_KINDS) == 3
     for kind in malus.CRATE_KINDS:
         assert f'data-kind="{kind.key}"' in demo and _esc(kind.name) in demo
-    assert "70 % commune · 24 % rare · 6 % légendaire" in demo
-    assert "88 % rare · 12 % légendaire" in demo  # la part nulle (commune du monument) n'est pas affichée
+    assert "60 % commune · 24 % rare · 10 % épique · 6 % légendaire" in demo
+    assert "40 % commune · 32 % rare · 16 % épique · 12 % légendaire" in demo
+    assert "70 % rare · 18 % épique · 12 % légendaire" in demo  # la part nulle (commune du monument) n'est pas affichée
+    # Une barre par sorte, une part par rareté non nulle (classe sans accent)
+    assert demo.count('<span class="is-epique" style="--pct:') == 3
     assert 'style="--pct:0"' not in demo
     assert "Démo : rien n’est gagné, rien n’est compté." in demo and 'href="/caisse"' in demo
     # Le déroulé d'une étape annonce l'ouverture des caisses à l'arrivée
@@ -530,7 +571,7 @@ def test_malus_section_without_crates_has_no_demo():
     out = _render({"catalogue": catalogue, "state": _state(12), "race": None, "page": "home", "edition": 2,
                    "kickers": True, "maxPlayers": 12})
     assert "cx-demo" not in out["sections"]["malus"] and "data-caisse-demo" not in out["sections"]["malus"]
-    assert out["sections"]["malus"].count('<article class="mc-card') == 12
+    assert out["sections"]["malus"].count('<article class="mc-card') == 17
     assert "les caisses s’ouvrent" not in out["sections"]["steps"]
 
 

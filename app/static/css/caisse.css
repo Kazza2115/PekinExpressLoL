@@ -33,15 +33,23 @@
 .cx-mode.is-replay { color: var(--race-soft-text); }
 .cx-next { color: var(--race-soft-text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
-/* Caisse d'essai (mode « trial », organisateur) : violet « labo », bordure pointillée, bandeau rayé
-   « Caisse d'essai · ne compte pas ». Jamais l'or des vraies caisses ni le vert du direct. */
-.cx-page, .cx-stage { --cx-trial: #c9a2ff; --cx-trial-soft: rgba(185, 140, 245, 0.14); --cx-trial-line: rgba(185, 140, 245, 0.5); }
+/* Rareté épique : violet, entre le bleu des rares et l'or des légendaires (◆ en repère, sans couleur) */
+.cx-page, .cx-stage, .cx-demo {
+  --cx-epic: #a855f7; --cx-epic-light: #d8b4fe; --cx-epic-name: #ecdcff; --cx-epic-soft: rgba(168, 85, 247, 0.16);
+  --cx-epic-band: linear-gradient(90deg, #6b21a8, var(--cx-epic) 35%, #e9d5ff 50%, var(--cx-epic) 65%, #6b21a8);
+}
+
+/* Caisse d'essai (mode « trial », organisateur) : sarcelle « labo », bordure pointillée, bandeau rayé
+   « Caisse d'essai · ne compte pas ». Jamais l'or des vraies caisses, ni le vert du direct, ni le violet
+   des épiques. */
+.cx-page, .cx-stage { --cx-trial: #5eead4; --cx-trial-soft: rgba(45, 212, 191, 0.14); --cx-trial-line: rgba(45, 212, 191, 0.55); }
 .cx-mode.is-trial, .chip.chip-trial { color: var(--cx-trial); background: var(--cx-trial-soft); border-color: var(--cx-trial-line); }
 .cx-mode.is-trial { letter-spacing: 0.08em; text-transform: uppercase; font-weight: 750; }
-.cx-stage[data-mode="trial"] { border-style: dashed; border-color: var(--cx-trial-line); }
+/* (sans transition de bordure : l'essai est sarcelle dès son arrivée, jamais un mélange avec la teinte de la sorte) */
+.cx-stage[data-mode="trial"], .cx-stage[data-mode="trial"][data-kind] { border-style: dashed; border-color: var(--cx-trial-line); transition: box-shadow 0.4s; }
 .cx-band {
   position: relative; z-index: 7; margin: 0; display: flex; justify-content: center; padding: 5px; border-radius: 10px;
-  background: repeating-linear-gradient(-45deg, rgba(185, 140, 245, 0.55) 0 10px, rgba(26, 14, 40, 0.9) 10px 20px);
+  background: repeating-linear-gradient(-45deg, rgba(45, 212, 191, 0.55) 0 10px, rgba(4, 32, 34, 0.92) 10px 20px);
 }
 .cx-band[hidden] { display: none; }
 .cx-band-text {
@@ -64,6 +72,7 @@
 .cx-odds-mini { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 0; font-size: 14px; font-weight: 650; color: var(--race-dim); }
 .cx-odds-mini li + li::before { content: "·"; margin: 0 8px; color: var(--race-dim); }
 .cx-odds-mini .is-rare { color: var(--blue); }
+.cx-odds-mini .is-epique { color: var(--cx-epic-light); }
 .cx-odds-mini .is-legendaire { color: var(--accent); }
 .cx-cap-note { font-size: 13.5px; color: var(--race-dim); max-width: 640px; }
 .cx-cap-note.is-gold { color: var(--accent); font-weight: 700; }
@@ -82,7 +91,6 @@
 .cx-crate .cx-lid { transform-box: fill-box; transform-origin: 0% 100%; }
 .cx-crate .cx-ribbon { fill: var(--team-color, var(--accent)); }
 .cx-crate .cx-ribbon-shade { fill: rgba(0, 0, 0, 0.22); }
-.cx-crate .cx-bow-gold { fill: var(--accent); }
 
 .cx-stage[data-state="idle"] .cx-crate svg { animation: cx-float 2.6s ease-in-out infinite; }
 .cx-stage[data-intro="arrive"] .cx-crate svg { animation: cx-arrive 0.4s var(--ease) both; }
@@ -101,6 +109,106 @@
 @keyframes cx-shake-3 { 0%, 100% { transform: translate(0, -2px) rotate(0) scale(1.02); } 25% { transform: translate(-5px, -3px) rotate(-3deg) scale(1.03); } 75% { transform: translate(5px, -4px) rotate(3deg) scale(1.03); } }
 @keyframes cx-lid { to { transform: translate(-30px, -110px) rotate(-28deg); opacity: 0; } }
 @keyframes cx-vanish { to { transform: scale(0.82); opacity: 0; } }
+
+/* --------------------------------------------------------------------------
+   Les habillages (un par sorte, data-kind) : la caisse (SVG de caisse-stage.js), sa lueur, ses
+   particules, la teinte de la scène et le badge de la barre. Montrés tant que la caisse est là.
+   📦 voyage : caisse de fret en bois, lueur chaude ; 🏮 revanche : coffre laqué rouge et or, lanterne
+   qui palpite, braises ; 🏛️ monument : marbre et colonnes d'or, puits de lumière, poussière dorée.
+   -------------------------------------------------------------------------- */
+.cx-skin { position: absolute; inset: 0; z-index: 0; pointer-events: none; transition: opacity 0.3s; }
+.cx-stage:not([data-state="idle"]):not([data-state="intro"]) .cx-skin { opacity: 0; }
+.cx-aura {
+  position: absolute; left: 50%; top: 52%; width: min(560px, 100%); aspect-ratio: 1.7; transform: translate(-50%, -50%);
+  border-radius: 50%; background: radial-gradient(closest-side, var(--cx-aura, rgba(229, 182, 77, 0.14)), transparent);
+}
+.cx-motes { position: absolute; inset: 0; overflow: hidden; --cx-rise: -190px; }
+.cx-mote { position: absolute; opacity: 0; will-change: transform, opacity; }
+
+.cx-stage[data-kind="revanche"] {
+  border-color: rgba(214, 58, 42, 0.42);
+  background:
+    radial-gradient(90% 55% at 50% 100%, rgba(214, 58, 42, 0.17), transparent 70%),
+    radial-gradient(60% 35% at 50% 0%, rgba(229, 182, 77, 0.05), transparent 70%),
+    var(--surface);
+}
+.cx-stage[data-kind="revanche"] .cx-aura { --cx-aura: rgba(255, 110, 60, 0.3); animation: cx-glow 2.6s ease-in-out infinite; }
+.cx-stage[data-kind="revanche"] .cx-mote {
+  --dx: 14px; left: calc(7% + var(--i) * 6.4%); bottom: 6%; width: 4px; height: 4px; border-radius: 50%;
+  background: #ffb347; box-shadow: 0 0 6px 1px rgba(255, 110, 40, 0.85);
+  animation: cx-ember 3.4s ease-out infinite; animation-delay: calc(var(--i) * -0.47s);
+}
+.cx-stage[data-kind="revanche"] .cx-mote:nth-child(2n) { --dx: -18px; animation-duration: 4.1s; }
+.cx-stage[data-kind="revanche"] .cx-mote:nth-child(3n) { --dx: 6px; width: 3px; height: 3px; background: #ffd27a; animation-duration: 2.9s; }
+.cx-crate .cx-lantern-glow { opacity: 0.65; transition: opacity 0.4s; }
+.cx-stage[data-state="idle"] .cx-crate .cx-lantern-glow { animation: cx-flicker 2.6s ease-in-out infinite; }
+.cx-stage[data-intro="shake2"] .cx-lantern-glow, .cx-stage[data-intro="shake3"] .cx-lantern-glow { opacity: 1; }
+
+.cx-stage[data-kind="monument"] {
+  border-color: rgba(232, 214, 160, 0.38);
+  background:
+    radial-gradient(70% 60% at 50% -5%, rgba(255, 240, 200, 0.12), transparent 70%),
+    radial-gradient(90% 50% at 50% 100%, rgba(229, 182, 77, 0.06), transparent 65%),
+    var(--surface);
+}
+.cx-stage[data-kind="monument"] .cx-aura { --cx-aura: rgba(255, 236, 190, 0.2); }
+/* Le puits de lumière qui tombe sur la caisse */
+.cx-stage[data-kind="monument"] .cx-skin::before {
+  content: ""; position: absolute; left: 50%; top: -14px; bottom: 0; width: min(440px, 92%); transform: translateX(-50%);
+  background: linear-gradient(180deg, rgba(255, 244, 214, 0.15), rgba(255, 244, 214, 0.04) 70%, transparent);
+  clip-path: polygon(38% 0, 62% 0, 84% 100%, 16% 100%);
+}
+.cx-stage[data-kind="monument"] .cx-mote {
+  --dx: 10px; --dy: -14px; left: calc(26% + var(--i) * 3.1%); top: 30%; width: 3px; height: 3px; border-radius: 50%;
+  background: #fff1c2; box-shadow: 0 0 5px rgba(255, 236, 190, 0.8);
+  animation: cx-dust 6.5s ease-in-out infinite; animation-delay: calc(var(--i) * -0.83s);
+}
+.cx-stage[data-kind="monument"] .cx-mote:nth-child(3n) { top: 12%; --dx: -12px; animation-duration: 7.5s; }
+.cx-stage[data-kind="monument"] .cx-mote:nth-child(3n+1) { top: 55%; --dy: -20px; }
+.cx-stage[data-kind="monument"] .cx-mote:nth-child(4n) { width: 2px; height: 2px; }
+
+@keyframes cx-glow { 0%, 100% { opacity: 0.75; transform: translate(-50%, -50%) scale(0.96); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); } }
+@keyframes cx-flicker { 0%, 100% { opacity: 0.55; } 40% { opacity: 0.85; } 55% { opacity: 0.7; } 70% { opacity: 0.9; } }
+@keyframes cx-ember {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  12% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--cx-rise)) scale(0.3); opacity: 0; }
+}
+@keyframes cx-dust {
+  0%, 100% { transform: translate(0, 0); opacity: 0; }
+  25%, 75% { opacity: 0.85; }
+  50% { transform: translate(var(--dx), var(--dy)); opacity: 0.5; }
+}
+
+/* L'éclatement : la couleur de la lumière qui sort de la caisse */
+.cx-stage[data-kind="revanche"] .cx-flash { background: radial-gradient(closest-side, rgba(255, 226, 190, 0.95), rgba(230, 80, 40, 0.4) 55%, transparent); }
+.cx-stage[data-kind="monument"] .cx-flash { background: radial-gradient(closest-side, rgba(255, 253, 244, 0.97), rgba(240, 226, 184, 0.42) 55%, transparent); }
+
+/* Le badge de la sorte (barre de la scène) et le choix de la sorte (démo) */
+.cx-kind-chip { --cx-kc: rgba(185, 129, 73, 0.5); font-weight: 650; color: #ecd0a8; background: color-mix(in srgb, var(--cx-kc) 22%, transparent); border-color: var(--cx-kc); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cx-kind-chip.is-revanche { --cx-kc: rgba(224, 83, 62, 0.55); color: #ffb3a3; }
+.cx-kind-chip.is-monument { --cx-kc: rgba(232, 214, 160, 0.5); color: #f6e7bd; }
+.cx-pick { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.cx-pick[hidden] { display: none; }
+.cx-pick-label { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--race-dim); }
+.cx-pick-group { display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border-strong); max-width: 100%; }
+.cx-pick-btn {
+  --cx-kc: #c8925a;
+  display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid transparent; background: none; color: var(--race-soft-text); font: inherit; font-size: 13.5px; font-weight: 650;
+  cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.cx-pick-btn.is-revanche { --cx-kc: #e0533e; }
+.cx-pick-btn.is-monument { --cx-kc: #e8d6a0; }
+.cx-pick-btn:hover:not(:disabled) { color: var(--text-strong); background: var(--surface-3); }
+.cx-pick-btn[aria-pressed="true"] { color: var(--text-strong); background: color-mix(in srgb, var(--cx-kc) 18%, var(--surface)); border-color: var(--cx-kc); }
+.cx-pick-btn:disabled { cursor: default; opacity: 0.55; }
+.cx-pick-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* La sorte choisie, à côté de la démo */
+.cx-demo .cx-kind { margin: -6px -8px; padding: 6px 8px; border-radius: 10px; transition: background 0.2s, box-shadow 0.2s; }
+.cx-demo .cx-kind.is-picked { --cx-kc: #c8925a; background: var(--surface-2); box-shadow: inset 3px 0 0 var(--cx-kc); }
+.cx-demo .cx-kind.is-picked[data-kind="revanche"] { --cx-kc: #e0533e; }
+.cx-demo .cx-kind.is-picked[data-kind="monument"] { --cx-kc: #e8d6a0; }
 
 /* --------------------------------------------------------------------------
    Le tapis (rouleau horizontal) et le portique (repère central)
@@ -140,6 +248,7 @@
 .cx-marker::before { top: -6px; border-top: 16px solid var(--accent); }
 .cx-marker::after { bottom: -6px; border-bottom: 16px solid var(--accent); }
 .cx-stage[data-rarity="rare"][data-state="reveal"] .cx-marker { background: var(--blue); box-shadow: 0 0 14px rgba(90, 160, 255, 0.85); }
+.cx-stage[data-rarity="epique"][data-state="reveal"] .cx-marker { background: var(--cx-epic); box-shadow: 0 0 14px rgba(168, 85, 247, 0.9); }
 /* À l'arrêt, le marqueur s'estompe : le nom de la fiche gagnante se lit sans trait par-dessus */
 .cx-marker { transition: opacity 0.3s; }
 .cx-stage[data-state="reveal"] .cx-marker { opacity: 0.3; }
@@ -173,8 +282,16 @@
   display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
 }
 .cx-tile-rarity { font-size: 11px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cx-rar); }
+.cx-tile.is-epique {
+  --cx-rar: var(--cx-epic); --cx-band: var(--cx-epic-band);
+  border-color: rgba(168, 85, 247, 0.75);
+  box-shadow: inset 0 0 20px rgba(168, 85, 247, 0.2);
+}
 .cx-tile.is-legendaire .cx-tile-name { color: #f6d98a; }
 .cx-tile.is-legendaire .cx-tile-rarity::before { content: "★ "; content: "★ " / ""; }
+.cx-tile.is-epique .cx-tile-name { color: var(--cx-epic-name); }
+.cx-tile.is-epique .cx-tile-rarity { color: var(--cx-epic-light); }
+.cx-tile.is-epique .cx-tile-rarity::before { content: "◆ "; content: "◆ " / ""; }
 .cx-tile.is-winner {
   transform: scale(1.07); z-index: 2; transition: transform 0.3s var(--ease), box-shadow 0.3s;
   box-shadow: 0 0 0 2px var(--cx-rar), 0 0 28px color-mix(in srgb, var(--cx-rar) 60%, transparent);
@@ -208,6 +325,7 @@
   transform: rotate(-6deg); animation: cx-stamp 0.4s cubic-bezier(0.3, 1.6, 0.5, 1) 0.25s both;
 }
 .cx-stamp.is-rare { --cx-rar: var(--blue); background: var(--blue-soft); }
+.cx-stamp.is-epique { --cx-rar: var(--cx-epic-light); font-size: 19.5px; background: var(--cx-epic-soft); box-shadow: 0 0 16px rgba(168, 85, 247, 0.3); }
 .cx-stamp.is-legendaire { --cx-rar: var(--accent); font-size: 21px; background: var(--accent-soft); box-shadow: 0 0 24px rgba(229, 182, 77, 0.35); }
 @keyframes cx-stamp { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } to { transform: rotate(-6deg) scale(1); opacity: 1; } }
 
@@ -234,11 +352,33 @@
 .cx-prize-emoji { font-size: calc(var(--cx-prize-name) * 1.6); line-height: 1; flex: 0 0 auto; }
 .cx-prize-id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cx-prize-name { font-size: var(--cx-prize-name); line-height: 1.15; color: var(--text-strong); overflow-wrap: anywhere; }
+.cx-prize.is-epique {
+  --cx-rar: var(--cx-epic); --cx-band: var(--cx-epic-band);
+  border-color: rgba(168, 85, 247, 0.75);
+  background: radial-gradient(130% 55% at 50% 0%, rgba(168, 85, 247, 0.14), transparent 70%), var(--surface);
+  box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.25), 0 0 24px rgba(168, 85, 247, 0.22);
+}
 .cx-prize.is-legendaire .cx-prize-name { color: #f6d98a; }
+.cx-prize.is-epique .cx-prize-name { color: var(--cx-epic-name); }
 .cx-prize-tagline { font-style: italic; color: var(--race-soft-text); font-size: 14.5px; }
 .cx-prize-effect { margin: 0; color: var(--text); font-size: var(--cx-effect); line-height: 1.45; }
 
-/* Rare : halo bleu ; légendaire : cadre or, rayons qui tournent, éclats */
+/* Rare : halo bleu ; épique : cadre violet, halo qui pulse, quelques éclats ; légendaire : cadre or,
+   rayons qui tournent, éclats (la plus marquée des trois) */
+.cx-stage[data-state="reveal"][data-rarity="epique"] {
+  border-color: rgba(168, 85, 247, 0.72);
+  box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.25), 0 0 30px rgba(168, 85, 247, 0.16);
+}
+.cx-pulse {
+  position: absolute; z-index: 0; pointer-events: none; left: 70%; top: 50%;
+  width: 460px; height: 460px; margin: -230px 0 0 -230px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(168, 85, 247, 0.26), rgba(168, 85, 247, 0.07) 62%, transparent);
+}
+.cx-pulse::after {
+  content: ""; position: absolute; inset: 22%; border-radius: 50%; border: 2px solid rgba(216, 180, 254, 0.55);
+  animation: cx-ring 2.2s ease-out infinite;
+}
+@keyframes cx-ring { from { transform: scale(0.55); opacity: 0.9; } to { transform: scale(1.45); opacity: 0; } }
 .cx-stage[data-state="reveal"][data-rarity="legendaire"] {
   border-color: rgba(229, 182, 77, 0.8);
   box-shadow: 0 0 0 1px rgba(229, 182, 77, 0.35), 0 0 40px rgba(229, 182, 77, 0.22);
@@ -257,6 +397,7 @@
   background: #ffe7a3; box-shadow: 0 0 8px rgba(229, 182, 77, 0.9);
   animation: cx-spark 1.25s cubic-bezier(0.15, 0.7, 0.3, 1) both;
 }
+.cx-spark.is-epique { width: 6px; height: 6px; border-radius: 50%; background: #ecdcff; box-shadow: 0 0 8px rgba(168, 85, 247, 0.95); animation-duration: 1s; }
 @keyframes cx-spark { from { transform: translate(-50%, -50%) scale(0.4); opacity: 1; } to { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(220deg) scale(1); opacity: 0; } }
 
 .cx-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; position: relative; z-index: 7; }
@@ -275,11 +416,12 @@
   .cx-verdict { font-size: 20px; }
   .cx-stamp { font-size: 15px; padding: 4px 10px; }
   .cx-stamp.is-legendaire { font-size: 17px; }
+  .cx-stamp.is-epique { font-size: 16px; }
   .cx-verdict-sub, .cx-guarantee { flex-basis: 100%; font-size: 14px; }
   .cx-prize { padding: 18px 18px 14px; gap: 8px; }
   .cx-prize-emoji { font-size: 40px; }
   .cx-prize-name { font-size: 24px; }
-  .cx-rays { left: 50%; }
+  .cx-rays, .cx-pulse { left: 50%; }
 }
 
 /* --------------------------------------------------------------------------
@@ -296,6 +438,7 @@
   .cx-odds-mini { font-size: 16px; }
   .cx-stamp { font-size: 21px; }
   .cx-stamp.is-legendaire { font-size: 25px; }
+  .cx-stamp.is-epique { font-size: 23px; }
   .cx-verdict-sub, .cx-guarantee { font-size: 17px; }
   .cx-prize-tagline { font-size: 16px; }
 }
@@ -314,7 +457,7 @@
   .cx-odds-mini { font-size: 13px; }
   .cx-tile { padding: 12px 6px 8px; gap: 5px; border-radius: 10px; }
   .cx-tile-rarity { font-size: 11px; letter-spacing: 0; }
-  .cx-tile.is-legendaire .cx-tile-rarity::before { content: none; }
+  .cx-tile.is-legendaire .cx-tile-rarity::before, .cx-tile.is-epique .cx-tile-rarity::before { content: none; }
   .cx-marker::before, .cx-marker::after { margin-left: -8px; border-left-width: 8px; border-right-width: 8px; }
   .cx-marker::before { border-top-width: 12px; }
   .cx-marker::after { border-bottom-width: 12px; }
@@ -326,18 +469,26 @@
   .cx-verdict { font-size: 18px; }
   .cx-stamp { font-size: 14px; padding: 4px 10px; }
   .cx-stamp.is-legendaire { font-size: 15px; }
+  .cx-stamp.is-epique { font-size: 14.5px; }
   .cx-verdict-sub, .cx-guarantee { flex-basis: 100%; font-size: 14px; }
   .cx-prize { padding: 16px 16px 14px; }
   .cx-prize-emoji { font-size: 36px; }
   .cx-rays { width: 520px; height: 520px; margin: -260px 0 0 -260px; }
+  .cx-pulse { width: 340px; height: 340px; margin: -170px 0 0 -170px; }
+  .cx-motes { --cx-rise: -140px; }
+  .cx-bar .cx-pick { order: 5; flex-basis: 100%; justify-content: center; }
+  .cx-pick-label { display: none; }
+  .cx-pick-btn { padding: 4px 10px; font-size: 13px; gap: 4px; }
   .cx-sound-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .cx-actions .btn-lg { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .cx-crate svg, .cx-lid, .cx-flash, .cx-rays, .cx-spark, .cx-prize, .cx-stamp, .cx-marker, .cx-tile, .cx-reveal,
-  .cx-stage[data-state] .cx-crate svg, .cx-stage[data-intro] .cx-lid { animation: none !important; transition: none !important; }
-  .cx-spark { display: none; }
+  .cx-pulse, .cx-pulse::after, .cx-aura, .cx-mote, .cx-lantern-glow, .cx-skin, .cx-pick-btn, .cx-demo .cx-kind,
+  .cx-stage[data-state] .cx-crate svg, .cx-stage[data-intro] .cx-lid, .cx-stage[data-kind] .cx-aura,
+  .cx-stage[data-kind] .cx-mote { animation: none !important; transition: none !important; }
+  .cx-spark, .cx-motes, .cx-pulse::after { display: none; }
   .cx-window, .cx-crate .cx-leak, .cx-stage { transition: none; }
   .cx-chip.is-pending::after { animation: none !important; display: none; }
 }
@@ -354,6 +505,7 @@
 .cx-odds-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-3); gap: 2px; }
 .cx-odds-bar > span { flex: 0 0 calc(var(--pct) * 1%); min-width: 0; background: var(--muted); }
 .cx-odds-bar > .is-rare { background: var(--blue); }
+.cx-odds-bar > .is-epique { background: var(--cx-epic); background: linear-gradient(90deg, #7e22ce, #c084fc); }
 .cx-odds-bar > .is-legendaire { background: var(--cx-legend, var(--accent)); background: linear-gradient(90deg, #a87a22, var(--accent) 40%, #fff1c2); }
 .cx-odds-text { font-size: 13.5px; color: var(--race-soft-text); font-variant-numeric: tabular-nums; }
 
@@ -423,6 +575,7 @@
 .cx-round-team { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--text-strong); font-weight: 600; overflow-wrap: anywhere; }
 .cx-round-res { justify-self: end; text-align: right; font-size: 14px; }
 .cx-round-res.is-rare { color: var(--blue); }
+.cx-round-res.is-epique { color: var(--cx-epic-light); font-weight: 650; }
 .cx-round-res.is-legendaire { color: var(--accent); font-weight: 700; }
 .cx-round-res.is-commune { color: var(--text); }
 .cx-round-res.is-pending { color: var(--accent); }
@@ -451,6 +604,7 @@
 }
 button.cx-chip:hover { border-color: var(--cx-rar); }
 .cx-chip.is-rare { --cx-rar: var(--blue); }
+.cx-chip.is-epique { --cx-rar: var(--cx-epic); color: var(--cx-epic-name); box-shadow: 0 0 10px rgba(168, 85, 247, 0.2); }
 .cx-chip.is-legendaire { --cx-rar: var(--accent); color: #f6d98a; box-shadow: 0 0 14px rgba(229, 182, 77, 0.25); }
 .cx-chip.is-empty { cursor: default; color: var(--race-dim); background: transparent; border-style: dashed; border-color: var(--border-strong); }
 .cx-chip.is-pending { position: relative; cursor: default; color: var(--accent); --cx-rar: var(--accent); }
@@ -491,12 +645,14 @@ button.cx-chip:hover { border-color: var(--cx-rar); }
   background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--cx-rar);
 }
 .cx-log-item.is-rare { --cx-rar: var(--blue); }
+.cx-log-item.is-epique { --cx-rar: var(--cx-epic); background: color-mix(in srgb, var(--cx-epic) 6%, var(--surface-2)); }
 .cx-log-item.is-legendaire { --cx-rar: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface-2)); }
 .cx-log-item time { color: var(--race-dim); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 4.6em; }
 .cx-log-team { display: inline-flex; align-items: center; gap: 6px; color: var(--text-strong); font-weight: 600; }
 .cx-log-card { color: var(--text); }
 .cx-log-rarity { font-size: 12px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--race-dim); }
 .cx-log-item.is-rare .cx-log-rarity { color: var(--blue); }
+.cx-log-item.is-epique .cx-log-rarity { color: var(--cx-epic-light); }
 .cx-log-item.is-legendaire .cx-log-rarity { color: var(--accent); }
 .cx-log-item .btn { margin-left: auto; }
 .cx-log-more { align-self: flex-start; margin-top: 6px; }
@@ -579,3 +735,7 @@ body.is-present[data-page="caisse"] .live-strip { display: none !important; }
   .cx-round-res { grid-column: 2 / -1; justify-self: start; text-align: left; }
   .cx-log-item .btn { margin-left: 0; }
 }
+
+/* Caisse d'essai : la bordure sarcelle pointillée reste, même quand une épique ou une légendaire
+   sort (leurs règles de révélation ont la même spécificité et viennent plus haut) */
+.cx-stage[data-mode="trial"][data-state][data-rarity] { border-style: dashed; border-color: var(--cx-trial-line); }

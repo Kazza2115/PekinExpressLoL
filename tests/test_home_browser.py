@@ -100,9 +100,13 @@ def test_presentation_navigation_in_a_real_browser(race_server: str):
     # Chaque appui avance (jamais coincé sur une section) jusqu'au bas de page…
     assert len(ys) >= 10 and ys[-1] == ys[-2]
     assert all(b > a for a, b in zip([0, *ys[:-2]], ys[:-1], strict=True)), ys
-    # … sans sauter de contenu : jamais plus d'un écran visible (sous la barre et le sommaire collants)
+    # … sans sauter de contenu : jamais plus d'un écran visible (sous la barre et le sommaire collants).
+    # Seule exception, un appui qui pose un arrêt peut sauter en plus le vide juste au-dessus de lui
+    # (marge avant la caisse de démo ou la grille : `emptyAbove` de home.js), jamais plus de 32 px.
     screen = 768 - max(s["land"] for s in out["bottom"]["stops"])
-    assert all(b - a <= screen for a, b in zip([0, *ys[:-1]], ys, strict=True)), (screen, ys)
+    for a, press in zip([0, *ys[:-1]], presses, strict=True):
+        slack = 32 if press["landed"] else 0
+        assert press["y"] - a <= screen + slack, (screen, a, press, ys)
     assert ys[-1] >= out["bottom"]["maxY"] - 1  # bas de page atteint
     # Chaque arrêt atteignable est posé à sa place par un appui (en-tête de section, roue, fiches)
     landed = [key for p in presses for key in p["landed"]]
