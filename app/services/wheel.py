@@ -822,7 +822,7 @@ def public_view(session: Session) -> dict[str, Any]:
         candidates = session.exec(
             select(Player).where(col(Player.active).is_(True)).order_by(col(Player.id))
         ).all()
-        ids = [int(p.id) for p in candidates if p.id is not None and p.is_linked]
+        ids = [int(p.id) for p in candidates if p.id is not None]  # comptes non liés compris
         cards = _player_cards(session, ids)
         return {
             **base,

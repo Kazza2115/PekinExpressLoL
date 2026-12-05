@@ -193,12 +193,12 @@ class TestPerformDraw:
         second = {p.id: p.team_id for p in players}
         assert first != second
 
-    def test_unlinked_player_raises(self, session: Session):
-        setup_challenge(session, unlinked={3, 5})
-        with pytest.raises(ValueError) as exc:
-            perform_draw(session, rng=random.Random(0))
-        assert str(exc.value) == "Comptes non liés : Joueur3, Joueur5"
-        assert session.exec(select(Team)).all() == []
+    def test_unlinked_players_are_drawn(self, session: Session):
+        # Un compte non lié n'empêche pas le tirage (c'est le départ qui l'exige)
+        _, players = setup_challenge(session, unlinked={3, 5})
+        result = perform_draw(session, rng=random.Random(0))
+        assert {players[2].id, players[4].id} <= set(result.order)
+        assert len(session.exec(select(Team)).all()) == len(players) // 2
 
     def test_inactive_unlinked_player_is_ignored(self, session: Session):
         # 9 joueurs dont un inactif et non lié → 8 joueurs tirés

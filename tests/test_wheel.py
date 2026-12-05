@@ -511,7 +511,7 @@ class TestChoices:
         setup_players(session, 4, unlinked={2})
         view = wheel.draft_view(session)
         assert view["feasibility"]["ok"] is True
-        assert view["start_problem"] == "Comptes non liés : J2"
+        assert view["start_problem"] is None  # un compte non lié ne bloque pas la roue
 
     def test_choice_on_inactive_target_is_ignored(self, session: Session):
         _, players = setup_players(session, 4)
@@ -591,7 +591,6 @@ class TestWheelFlow:
         ("kwargs", "message"),
         [
             ({"count": 3}, "nombre pair"),
-            ({"count": 4, "unlinked": {2}}, "Comptes non liés : J2"),
             ({"count": 4, "status": ChallengeStatus.RUNNING}, "déjà démarré"),
             ({"count": 4, "tiers": {1: "IRON", 2: "MASTER", 3: "MASTER", 4: "MASTER"}}, "J1 n'a aucun partenaire possible"),
         ],
@@ -601,6 +600,16 @@ class TestWheelFlow:
         with pytest.raises(ValueError, match=message):
             wheel.start_wheel(session)
         assert wheel.public_view(session)["status"] == "idle"
+
+    def test_full_wheel_with_unlinked_accounts(self, session: Session):
+        # En test, sans comptes liés : la roue tourne et forme les duos (le départ exigera les comptes)
+        _, players = setup_players(session, 4, unlinked={1, 2, 3, 4})
+        view = wheel.start_wheel(session, rng=random.Random(1))
+        assert len(view["order"]) == 4
+        wheel.spin_wheel(session, rng=random.Random(2))
+        wheel.spin_wheel(session, rng=random.Random(3))
+        result, _ = wheel.finish_wheel(session)
+        assert sorted(result.order) == sorted(p.id for p in players)
 
     def test_spin_payload(self, session: Session):
         _, players = setup_players(session, 4)
@@ -738,12 +747,12 @@ class TestWheelFlow:
         view = wheel.start_wheel(session, rng=random.Random(5))
         assert view["status"] == "spinning" and view["spins"] == [] and view["reveal"] is None
 
-    def test_public_view_idle_lists_linked_active_players(self, session: Session):
+    def test_public_view_idle_lists_active_players_linked_or_not(self, session: Session):
         _, players = setup_players(session, 5, unlinked={2}, inactive={3})
         view = wheel.public_view(session)
         assert view["status"] == "idle"
-        assert [p["player_id"] for p in view["players"]] == [players[0].id, players[3].id, players[4].id]
-        assert view["remaining"] == 3 and view["total_pairs"] == 1
+        assert [p["player_id"] for p in view["players"]] == [players[0].id, players[1].id, players[3].id, players[4].id]
+        assert view["remaining"] == 4 and view["total_pairs"] == 2
 
     def test_public_view_never_leaks_bans_nor_early_preferences(self, session: Session):
         _, players = setup_players(session, 4)

@@ -65,7 +65,9 @@ class DrawResult:
 def drawable_players(session: Session) -> tuple[Challenge, list[Player], list[Player]]:
     """Challenge, tous les joueurs et joueurs actifs, après les pré‑conditions d'un tirage.
 
-    ValueError (message FR) : pas de challenge, challenge démarré, compte non lié, nombre impair.
+    ValueError (message FR) : pas de challenge, challenge démarré, nombre impair. Un compte non lié
+    n'empêche pas le tirage (roue ou instantané) : il se lie ensuite, et c'est le départ du challenge
+    qui exige que chaque joueur des duos ait son compte lié.
     """
     challenge = session.exec(select(Challenge)).first()
     if challenge is None:
@@ -75,9 +77,6 @@ def drawable_players(session: Session) -> tuple[Challenge, list[Player], list[Pl
 
     all_players = list(session.exec(select(Player).order_by(Player.id)).all())  # type: ignore[arg-type]
     active_players = [p for p in all_players if p.active]
-    unlinked = [p for p in active_players if not p.puuid]
-    if unlinked:
-        raise ValueError("Comptes non liés : " + ", ".join(p.display_name for p in unlinked))
     if len(active_players) < 2 or len(active_players) % 2 != 0:
         raise ValueError(EVEN_COUNT_MESSAGE)
     return challenge, all_players, active_players
